@@ -1,5 +1,14 @@
+/**
+ * @file Hook de navegación espacial 10-foot UI (cruceta de mando, móvil y teclado).
+ *
+ * Implementa movimiento direccional borde-a-borde con memoria del último elemento
+ * enfocado (`lastFocused`) y clase explícita `.tv-focused`, ya que WebView2 no activa
+ * la pseudoclase CSS `:focus-visible` cuando `.focus()` se invoca desde WebSockets o eventos Tauri.
+ */
+
 import { useCallback, useEffect } from "react";
 
+/** Comandos de navegación aceptados desde teclado, mando físico HID/XInput o app móvil. */
 export type NavCommand =
   | "up"
   | "down"
@@ -13,8 +22,13 @@ export type NavCommand =
   | "tab_left"
   | "tab_right";
 
+/** Referencia persistente al último elemento navegado para evitar perder foco si `activeElement` cae en `body`. */
 let lastFocused: HTMLElement | null = null;
 
+/**
+ * Recopila todos los controles navegables visibles marcados con `data-nav="true"`.
+ * @returns Lista de elementos HTML con dimensiones visibles en pantalla.
+ */
 export function getFocusableElements(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-nav="true"]')).filter((el) => {
     const style = window.getComputedStyle(el);
@@ -24,6 +38,10 @@ export function getFocusableElements(): HTMLElement[] {
   });
 }
 
+/**
+ * Aplica el foco visual (`.tv-focused`) y de teclado sobre un elemento navegable.
+ * @param el Elemento objetivo o `null` para limpiar resaltado previo.
+ */
 function setFocusedNavElement(el: HTMLElement | null) {
   document.querySelectorAll<HTMLElement>(".tv-focused").forEach((prev) => {
     if (prev !== el) {
@@ -39,6 +57,9 @@ function setFocusedNavElement(el: HTMLElement | null) {
   el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
 }
 
+/**
+ * Enfoca automáticamente el primer control útil del área de contenido al iniciar o cambiar de pestaña.
+ */
 export function focusFirstContentElement() {
   const items = getFocusableElements();
   const preferred =
@@ -48,16 +69,25 @@ export function focusFirstContentElement() {
   }
 }
 
+/** Calcula el solapamiento lineal entre dos intervalos 1D `[a1, a2]` y `[b1, b2]`. */
 function intervalOverlap(a1: number, a2: number, b1: number, b2: number): number {
   return Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
 }
 
+/** Calcula la distancia mínima borde-a-borde entre dos intervalos 1D (`0` si se solapan). */
 function intervalGap(a1: number, a2: number, b1: number, b2: number): number {
   if (a2 < b1) return b1 - a2;
   if (b2 < a1) return a1 - b2;
   return 0;
 }
 
+/**
+ * Mueve el foco espacial hacia el candidato más coherente en la dirección solicitada.
+ *
+ * En horizontal prioriza elementos en la misma fila visual antes de saltar de fila;
+ * en vertical pondera fuertemente `gapY` borde-a-borde para avanzar a la fila inmediata
+ * sin saltarse filas de botones pequeños.
+ */
 function moveSpatial(dir: "up" | "down" | "left" | "right") {
   const items = getFocusableElements();
   if (items.length === 0) return;
@@ -83,7 +113,7 @@ function moveSpatial(dir: "up" | "down" | "left" | "right") {
   let bestScore = Number.POSITIVE_INFINITY;
 
   if (dir === "left" || dir === "right") {
-    // Pass 1: prefer items strictly in the same visual row (vertical overlap or tight center alignment)
+    // Pasada 1: permanecer estrictamente en la misma fila visual (solapamiento vertical).
     for (const el of items) {
       if (el === current) continue;
       const r = el.getBoundingClientRect();
@@ -107,7 +137,7 @@ function moveSpatial(dir: "up" | "down" | "left" | "right") {
       }
     }
 
-    // Pass 2: fallback for staggered grids / cards within nearby vertical band
+    // Pasada 2: respaldo para carruseles o grillas escalonadas dentro de una banda vertical cercana.
     if (!best) {
       for (const el of items) {
         if (el === current) continue;
@@ -127,7 +157,7 @@ function moveSpatial(dir: "up" | "down" | "left" | "right") {
       }
     }
   } else {
-    // Vertical navigation: edge-to-edge distance heavily favors the immediately adjacent row
+    // Navegación vertical: priorizar salto de fila inmediato mediante gapY borde-a-borde.
     for (const el of items) {
       if (el === current) continue;
       const r = el.getBoundingClientRect();
@@ -154,6 +184,13 @@ function moveSpatial(dir: "up" | "down" | "left" | "right") {
   }
 }
 
+/**
+ * Conecta teclado estándar (`Arrow*`, `Enter`, `Escape`) y despachador remoto/mando
+ * con la navegación espacial de WinTV.
+ *
+ * @param onExtraCommand Callback para comandos de alto nivel (`home`, `back`, `menu`, `favorite`, pestañas).
+ * @returns Función despachadora invocada por eventos `"remote-nav"` del backend.
+ */
 export function useSpatialNav(onExtraCommand: (cmd: NavCommand) => void) {
   const handleCommand = useCallback(
     (cmd: NavCommand) => {
@@ -175,6 +212,7 @@ export function useSpatialNav(onExtraCommand: (cmd: NavCommand) => void) {
           return;
         }
         setFocusedNavElement(target);
+        // En campos de texto mantenemos el foco abierto para escribir desde PC o teclado remoto.
         if (target.tagName !== "INPUT" && target.tagName !== "TEXTAREA") {
           target.click();
         }

@@ -1,3 +1,7 @@
+/**
+ * @file Punto de entrada de la app móvil **WinTV Remote** (React 19 + Capacitor 7).
+ */
+
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";

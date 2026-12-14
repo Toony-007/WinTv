@@ -1,6 +1,14 @@
+/**
+ * @file Arte vectorial estilizado por marca para tarjetas de streaming, Android TV y juegos sin carátula.
+ * Garantiza estética Smart TV nítida sin depender de descargas externas ni romper tarjetas cuando no hay imagen.
+ */
+
 interface BrandArtProps {
+  /** Identificador de plataforma o paquete Android (`"yt-tv"`, `"com.netflix.ninja"`, etc.). */
   id: string;
+  /** Nombre visible usado como monograma de respaldo si no hay marca predefinida. */
   name: string;
+  /** Color hexadecimal de respaldo para el halo de fondo. */
   accent?: string;
 }
 
@@ -11,6 +19,9 @@ interface BrandTheme {
   markColor: string;
 }
 
+/**
+ * Resuelve paleta, degradado y emblema visual según el identificador o nombre de la tarjeta.
+ */
 function resolveBrand(id: string, name: string, fallbackAccent = "#38bdf8"): BrandTheme {
   const key = `${id} ${name}`.toLowerCase();
   if (key.includes("yt-tv") || key.includes("youtube")) {
@@ -117,6 +128,9 @@ function resolveBrand(id: string, name: string, fallbackAccent = "#38bdf8"): Bra
   };
 }
 
+/**
+ * Componente decorativo de fondo para cada tarjeta del lanzador WinTV.
+ */
 export function BrandCardArt({ id, name, accent }: BrandArtProps) {
   const theme = resolveBrand(id, name, accent);
   return (

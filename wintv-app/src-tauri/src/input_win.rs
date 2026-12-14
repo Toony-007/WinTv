@@ -1,3 +1,10 @@
+//! Gestión de entrada nativa en Windows, foco de ventanas y soporte multi-mando.
+//!
+//! Combina **XInput** (mandos Xbox y compatibles) con **WinMM HID** (`joyGetPosEx`)
+//! para leer mandos PlayStation 4/5, Nintendo Switch Pro, 8BitDo, Logitech y Razer,
+//! además de implementar la instancia única (`CreateMutexW`), el modo Air-Mouse y
+//! las operaciones de pantalla completa/multi-monitor (`F11`).
+
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -35,6 +42,12 @@ use crate::config::WinTvConfig;
 const JOY_RETURNALL: u32 = 0x000000FF;
 static SINGLE_INSTANCE_MUTEX: OnceLock<isize> = OnceLock::new();
 
+/// Garantiza que solo exista una instancia de WinTV ejecutándose en el sistema.
+///
+/// Usa un Mutex nombrado de Windows (`Local\WinTV_SingleInstance_Mutex`). Si ya existe
+/// otra instancia abierta (ej. doble clic accidental), busca su ventana `"WinTV"`,
+/// la restaura/enfoca y devuelve `false` para cerrar el proceso duplicado antes de
+/// que intente volver a enlazar el puerto TCP 8765.
 pub fn acquire_single_instance_or_focus_existing() -> bool {
     let mutex_name: Vec<u16> = "Local\\WinTV_SingleInstance_Mutex\0".encode_utf16().collect();
     unsafe {
@@ -55,22 +68,32 @@ pub fn acquire_single_instance_or_focus_existing() -> bool {
     true
 }
 
+/// Resumen público del mando físico conectado actualmente en Windows.
 #[derive(Clone, Serialize)]
 pub struct GamepadInfo {
+    /// Cantidad total de mandos activos detectados (XInput + HID).
     pub count: u32,
+    /// Nombre legible del dispositivo (ej. `"PlayStation 4 (DualShock 4)"`).
     pub name: Option<String>,
-    pub kind: String, // "none" | "playstation" | "xbox" | "generic"
+    /// Familia normalizada: `"none"`, `"playstation"`, `"xbox"` o `"generic"`.
+    pub kind: String,
 }
 
+/// Estado atómico compartido de entrada entre el bucle HID, el servidor WebSocket y la UI.
 #[derive(Clone)]
 pub struct InputState {
+    /// Indica si el joystick derecho controla el cursor del sistema (modo Air-Mouse).
     pub air_mouse: Arc<AtomicBool>,
+    /// Conteo atómico de mandos detectados.
     pub gamepad_count: Arc<AtomicU32>,
+    /// Nombre del último mando prioritario detectado.
     pub gamepad_name: Arc<Mutex<Option<String>>>,
+    /// Categoría de botones (`"playstation"`, `"xbox"`, `"generic"` o `"none"`).
     pub gamepad_kind: Arc<Mutex<String>>,
 }
 
 impl InputState {
+    /// Inicializa el estado compartido de entrada sin mandos ni Air-Mouse activo.
     pub fn new() -> Self {
         Self {
             air_mouse: Arc::new(AtomicBool::new(false)),
@@ -104,6 +127,7 @@ fn make_key_input(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
+/// Simula la pulsación completa (bajada + subida) de una tecla virtual de Windows.
 pub fn tap_vk(vk: VIRTUAL_KEY, extended: bool) {
     let down_flags = if extended {
         KEYEVENTF_EXTENDEDKEY
@@ -134,6 +158,7 @@ pub fn tap_combo(vks: &[VIRTUAL_KEY]) {
     }
 }
 
+/// Envía una acción simbólica (`"ok"`, `"vol_up"`, `"alt_f4"`, etc.) al sistema operativo activo.
 pub fn send_key_action(action: &str) {
     match action {
         "up" => tap_vk(VK_UP, true),
@@ -156,6 +181,7 @@ pub fn send_key_action(action: &str) {
     }
 }
 
+/// Escribe texto Unicode completo en la ventana activa usando `KEYEVENTF_UNICODE`.
 pub fn send_unicode_text(text: &str) {
     let utf16: Vec<u16> = text.encode_utf16().collect();
     let mut inputs = Vec::with_capacity(utf16.len() * 2);
@@ -192,6 +218,7 @@ pub fn send_unicode_text(text: &str) {
     }
 }
 
+/// Desplaza el puntero del ratón de forma relativa desde su posición actual en pantalla.
 pub fn move_mouse_rel(dx: i32, dy: i32) {
     unsafe {
         let mut pt = POINT::default();
@@ -201,6 +228,7 @@ pub fn move_mouse_rel(dx: i32, dy: i32) {
     }
 }
 
+/// Ejecuta un clic izquierdo o derecho sintético en la posición actual del cursor.
 pub fn mouse_click(button: &str) {
     let (down, up) = match button {
         "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
@@ -258,6 +286,7 @@ pub fn mouse_scroll(delta: i32) {
     }
 }
 
+/// Devuelve el título de la ventana raíz en primer plano (subiendo por `GA_ROOT` desde hijos WebView2).
 pub fn foreground_window_title() -> String {
     unsafe {
         let hwnd: HWND = GetForegroundWindow();
@@ -295,6 +324,7 @@ pub fn is_wintv_focused(app: &AppHandle) -> bool {
     false
 }
 
+/// Devuelve el label `"tv-..."` si el foco actual pertenece a una ventana WebView de streaming.
 pub fn is_tv_child_foreground(app: &AppHandle) -> Option<String> {
     unsafe {
         let fg = GetForegroundWindow();
@@ -315,6 +345,7 @@ pub fn is_tv_child_foreground(app: &AppHandle) -> Option<String> {
     None
 }
 
+/// Cierra reproductores WebView temporales y trae la ventana principal `"main"` al frente.
 pub fn bring_wintv_to_front(app: &AppHandle) {
     crate::streaming::close_all_tv_webviews(app);
     if let Some(win) = app.get_webview_window("main") {
@@ -330,6 +361,7 @@ pub fn bring_wintv_to_front(app: &AppHandle) {
     }
 }
 
+/// Minimiza la ventana principal `"main"` hacia la barra de tareas de Windows.
 pub fn minimize_wintv(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         if let Ok(hwnd) = win.hwnd() {
@@ -341,6 +373,7 @@ pub fn minimize_wintv(app: &AppHandle) {
     }
 }
 
+/// Alterna pantalla completa sin bordes y modo ventana movible centrada para `label`.
 pub fn toggle_window_fullscreen(app: &AppHandle, label: &str) -> Result<bool, String> {
     let win = app
         .get_webview_window(label)
@@ -368,6 +401,7 @@ pub fn toggle_window_fullscreen(app: &AppHandle, label: &str) -> Result<bool, St
     Ok(next)
 }
 
+/// Mueve la ventana principal al siguiente monitor conectado conservando su modo de pantalla.
 pub fn move_wintv_next_monitor(app: &AppHandle) -> Result<String, String> {
     let win = app
         .get_webview_window("main")
@@ -459,6 +493,10 @@ struct NormalizedPad {
     ry: f32,
 }
 
+/// Lee mandos HID vía WinMM (`joyGetPosEx`) para cubrir PlayStation, Switch Pro, 8BitDo y genéricos.
+///
+/// Cuando hay un mando Xbox XInput activo, omite el Vendor ID `0x045E` en WinMM para evitar
+/// doble lectura del mismo dispositivo.
 fn poll_winmm_pad(skip_microsoft: bool) -> Option<(u32, String, String, NormalizedPad)> {
     let num = unsafe { joyGetNumDevs() };
     let mut total_hid: u32 = 0;
@@ -589,6 +627,13 @@ fn poll_winmm_pad(skip_microsoft: bool) -> Option<(u32, String, String, Normaliz
     best.map(|(name, kind, pad)| (total_hid, name, kind, pad))
 }
 
+/// Inicia el hilo en segundo plano (60 Hz) que lee `F11` global, XInput y HID.
+///
+/// Enruta los botones del mando según la ventana activa:
+/// - Modo Air-Mouse: mueve el cursor y hace clic/scroll usando `air_mouse_speed`.
+/// - WinTV Hub: emite eventos `"remote-nav"` hacia la navegación espacial del WebView.
+/// - Android TV: envía `input keyevent` por el pipe ADB persistente en menos de 10 ms.
+/// - Streaming WebView: inyecta teclas estándar hacia YouTube TV u otros reproductores.
 pub fn start_gamepad_loop(app: AppHandle, state: InputState, config: Arc<Mutex<WinTvConfig>>) {
     std::thread::spawn(move || {
         let mut prev_ok = false;

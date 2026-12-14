@@ -1,3 +1,11 @@
+//! Integración completa del motor **Google TV / Android TV** en Windows.
+//!
+//! Administra:
+//! - Detección e instalación autocontenida del Android SDK, Eclipse Temurin JRE 17 portátil y `scrcpy`.
+//! - Eliminación nativa Win32 de barras laterales grises del emulador Qt/QEMU y soporte multi-monitor (`F11`).
+//! - Puente de **Audio Digital WASAPI** vía `scrcpy` sobre `-audio none` para eliminar la estática de Windows 11.
+//! - Tubería (`pipe`) ADB persistente (`adb shell`) para navegar en `< 10 ms` con mandos y móvil.
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Write;
@@ -53,26 +61,43 @@ fn scrcpy_child() -> &'static Mutex<Option<Child>> {
     SCRCPY_AUDIO_CHILD.get_or_init(|| Mutex::new(None))
 }
 
+/// Diagnóstico en vivo del ecosistema Android TV, AVD y puente de audio digital.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AndroidStatus {
+    /// `true` si se detectó la carpeta raíz del Android SDK.
     pub sdk_found: bool,
+    /// Ruta detectada en disco del Android SDK.
     pub sdk_path: Option<String>,
+    /// `true` si existe `platform-tools\adb.exe`.
     pub adb_found: bool,
+    /// `true` si existe `emulator\emulator.exe`.
     pub emulator_found: bool,
+    /// Nombre del perfil AVD configurado (ej. `"WinTV_AndroidTV"`).
     pub avd_name: String,
+    /// `true` si el perfil AVD existe en `%USERPROFILE%\.android\avd`.
     pub avd_exists: bool,
+    /// `true` si el emulador está conectado por ADB o tiene ventana visible.
     pub running: bool,
+    /// `true` si `adb devices` reporta `emulator-* device`.
     pub adb_connected: bool,
+    /// Serial ADB del emulador conectado (ej. `"emulator-5554"`).
     pub device_serial: Option<String>,
+    /// Indica si la ventana de Android TV está actualmente en pantalla completa.
     pub fullscreen: bool,
+    /// `true` si `scrcpy.exe` está disponible para Audio Digital WASAPI.
     pub scrcpy_found: bool,
+    /// `true` si el proceso hijo de audio `scrcpy` sigue activo sin haberse cerrado.
     pub audio_bridge_active: bool,
 }
 
+/// Aplicación Android TV instalada descubierta mediante `pm list packages -3`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AndroidApp {
+    /// Nombre de paquete Android (ej. `"com.google.android.youtube.tv"`).
     pub package: String,
+    /// Nombre amigable mostrado en WinTV y en el control móvil.
     pub name: String,
+    /// `true` si corresponde a Google Play Store (`com.android.vending`).
     pub is_store: bool,
 }
 
@@ -108,13 +133,18 @@ fn emulator_exe(sdk: &Path) -> PathBuf {
     sdk.join("emulator").join("emulator.exe")
 }
 
+/// Devuelve la ruta persistente donde se instala `scrcpy` (`%LOCALAPPDATA%\WinTV-Runtime\scrcpy`).
+///
+/// Se guarda fuera de `%LOCALAPPDATA%\WinTV` para que el desinstalador/actualizador NSIS
+/// de WinTV no borre los binarios portátiles al actualizar de versión.
 pub fn scrcpy_install_dir() -> PathBuf {
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        return PathBuf::from(local).join("WinTV").join("scrcpy");
+        return PathBuf::from(local).join("WinTV-Runtime").join("scrcpy");
     }
     PathBuf::from("scrcpy")
 }
 
+/// Busca `scrcpy.exe` junto al ejecutable, en `WinTV-Runtime`, en la ruta legacy o en `PATH`.
 pub fn find_scrcpy_exe() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -128,9 +158,18 @@ pub fn find_scrcpy_exe() -> Option<PathBuf> {
             }
         }
     }
-    let local_bin = scrcpy_install_dir().join("scrcpy.exe");
-    if local_bin.exists() {
-        return Some(local_bin);
+    let runtime_bin = scrcpy_install_dir().join("scrcpy.exe");
+    if runtime_bin.exists() {
+        return Some(runtime_bin);
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let legacy_bin = PathBuf::from(local)
+            .join("WinTV")
+            .join("scrcpy")
+            .join("scrcpy.exe");
+        if legacy_bin.exists() {
+            return Some(legacy_bin);
+        }
     }
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
@@ -143,6 +182,7 @@ pub fn find_scrcpy_exe() -> Option<PathBuf> {
     None
 }
 
+/// Comprueba si el proceso de puente de audio `scrcpy` sigue vivo limpiándolo si ya terminó.
 pub fn is_audio_bridge_active() -> bool {
     let Ok(mut guard) = scrcpy_child().lock() else {
         return false;
@@ -159,6 +199,7 @@ pub fn is_audio_bridge_active() -> bool {
     false
 }
 
+/// Termina el proceso hijo de audio `scrcpy` si estaba en ejecución.
 pub fn stop_scrcpy_audio() {
     if let Ok(mut guard) = scrcpy_child().lock() {
         if let Some(mut child) = guard.take() {
@@ -168,6 +209,10 @@ pub fn stop_scrcpy_audio() {
     }
 }
 
+/// Inicia la captura digital de audio desde `AudioFlinger` hacia Windows WASAPI mediante `scrcpy`.
+///
+/// Lanza primero con `--audio-codec=raw` (PCM sin compresión ni latencia de códec) y,
+/// si el servidor/dispositivo lo rechaza, reintenta automáticamente con Opus por defecto.
 pub fn start_scrcpy_audio(override_path: Option<&str>) -> Result<String, String> {
     stop_scrcpy_audio();
     let scrcpy = find_scrcpy_exe().ok_or_else(|| {
@@ -232,6 +277,7 @@ pub fn start_scrcpy_audio(override_path: Option<&str>) -> Result<String, String>
     Ok("Audio Digital WASAPI (scrcpy) activo sin estática.".into())
 }
 
+/// Descarga e instala de forma silenciosa la última release x64 portátil de `scrcpy` desde GitHub.
 pub fn install_scrcpy_portable() -> Result<String, String> {
     let dest = scrcpy_install_dir();
     let ps_cmd = format!(
@@ -263,6 +309,7 @@ fn avd_exists_on_disk(avd_name: &str) -> bool {
     false
 }
 
+/// Normaliza `config.ini` del perfil AVD antes de arrancar para evitar barras laterales y habilitar Play Store/GPU.
 pub fn ensure_clean_avd_config(avd_name: &str, gpu_mode: &str, ram_mb: u32) {
     let Some(home) = dirs::home_dir() else {
         return;
@@ -451,6 +498,7 @@ fn find_main_emulator_window(wins: &[WinInfo]) -> Option<(HWND, u32)> {
     None
 }
 
+/// Oculta las barras de herramientas laterales Qt del emulador manteniendo intacta solo la pantalla principal.
 fn hide_emulator_sidebars(wins: &[WinInfo], emu_pid: u32, main_hwnd: HWND) {
     unsafe {
         for w in wins {
@@ -768,6 +816,9 @@ fn boost_windows_emulator_session_volume(emu_pid: u32) {
     }
 }
 
+/// Parsea el nivel numérico actual de `STREAM_MUSIC` desde `cmd media_session volume --stream 3 --get`.
+///
+/// Ejemplo de entrada esperada: `"volume is 11 in range [0..15]"` -> `Some(11)`.
 fn parse_android_music_volume(output: &str) -> Option<u8> {
     for line in output.lines() {
         if let Some(pos) = line.find("volume is ") {
@@ -781,6 +832,9 @@ fn parse_android_music_volume(output: &str) -> Option<u8> {
     None
 }
 
+/// Asegura sesiones Windows CoreAudio (`emulator` y `scrcpy`) desmuteadas al 100% y sube `STREAM_MUSIC` a `15/15`.
+///
+/// Nunca reduce el volumen a cero; únicamente envía los pasos faltantes de `KEYCODE_VOLUME_UP`.
 pub fn set_android_volume_max(override_path: Option<&str>) -> Result<String, String> {
     let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
 
@@ -821,6 +875,7 @@ pub fn set_android_volume_max(override_path: Option<&str>) -> Result<String, Str
     Ok("Volumen Android TV al 100% (15/15).".into())
 }
 
+/// Inicia Android TV (`emulator.exe`) en segundo plano con audio WASAPI (`-audio none` + `scrcpy`) o driver elegido.
 pub fn start_emulator(
     override_path: Option<&str>,
     avd_name: &str,
@@ -968,6 +1023,7 @@ pub fn start_emulator(
     }
 }
 
+/// Detiene el puente WASAPI, cierra el pipe ADB y apaga limpiamente el emulador Android TV.
 pub fn stop_emulator(override_path: Option<&str>) -> Result<String, String> {
     stop_scrcpy_audio();
     stop_adb_pipe();
@@ -976,6 +1032,7 @@ pub fn stop_emulator(override_path: Option<&str>) -> Result<String, String> {
     Ok("Android TV detenido.".into())
 }
 
+/// Abre el launcher principal de Google TV (`CATEGORY_HOME`) sin cerrar la sesión ni volver a WinTV.
 pub fn open_android_home(override_path: Option<&str>) -> Result<String, String> {
     let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
     let wins = enumerate_visible_windows();
@@ -1004,6 +1061,7 @@ pub fn open_android_home(override_path: Option<&str>) -> Result<String, String> 
     Ok("Inicio de Google TV abierto.".into())
 }
 
+/// Abre la pantalla nativa de Ajustes del sistema Android TV (`android.settings.SETTINGS`).
 pub fn open_android_settings(override_path: Option<&str>) -> Result<String, String> {
     let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
     let wins = enumerate_visible_windows();
@@ -1043,6 +1101,7 @@ fn friendly_package_name(pkg: &str) -> String {
     }
 }
 
+/// Lista Google Play Store y las aplicaciones de terceros instaladas dentro de Android TV.
 pub fn list_apps(override_path: Option<&str>) -> Result<Vec<AndroidApp>, String> {
     let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
     let mut apps = vec![AndroidApp {
@@ -1072,6 +1131,7 @@ pub fn list_apps(override_path: Option<&str>) -> Result<Vec<AndroidApp>, String>
     Ok(apps)
 }
 
+/// Arranca Android TV si estaba detenido y lanza la aplicación indicada por su `package`.
 pub fn launch_app(
     override_path: Option<&str>,
     avd_name: &str,
@@ -1130,6 +1190,7 @@ pub fn launch_app(
     Ok(format!("Abriendo {} en Android TV", friendly_package_name(package)))
 }
 
+/// Instala o actualiza un archivo `.apk` local dentro del emulador usando `adb install -r`.
 pub fn install_apk(override_path: Option<&str>, apk_path: &str) -> Result<String, String> {
     let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
     if active_emulator_serial(&sdk).is_none() {
@@ -1139,6 +1200,7 @@ pub fn install_apk(override_path: Option<&str>, apk_path: &str) -> Result<String
     Ok("APK instalado correctamente en Android TV.".into())
 }
 
+/// Traduce acciones de navegación a códigos `KEYCODE_*` de Android y los envía vía pipe ADB rápido.
 pub fn send_key(override_path: Option<&str>, action: &str) {
     let Some(sdk) = find_sdk_root(override_path) else {
         return;
@@ -1184,15 +1246,73 @@ pub fn send_text(override_path: Option<&str>, text: &str) {
     }
 }
 
+/// Abre un asistente PowerShell autocontenido en 6 pasos para preparar Android TV en cualquier PC sin herramientas dev.
+///
+/// Incluye:
+/// 1. Comprobación informativa de virtualización VT-x / SVM en Windows.
+/// 2. Descarga automática de Eclipse Temurin JRE 17 portátil si el PC no tiene Java 17+.
+/// 3. Descarga de Android Command-Line Tools.
+/// 4. Aceptación de licencias e instalación de `platform-tools`, `emulator` y Google TV Android 36.
+/// 5. Creación y optimización del perfil AVD (`tv_1080p`, sin barra lateral, Play Store y GPU).
+/// 6. Instalación de `scrcpy` portátil para el puente de Audio Digital WASAPI.
 pub fn launch_portable_setup(avd_name: &str) -> Result<String, String> {
     let script = format!(
         r#"
 $ErrorActionPreference = 'Stop'
-Write-Host '=== WinTV: Instalador del motor Android TV + Google Play Store ===' -ForegroundColor Cyan
+Write-Host '=== WinTV: Instalador Completo de Android TV + Google Play Store ===' -ForegroundColor Cyan
+Write-Host 'Este asistente prepara todo lo necesario de forma automatica en tu PC.' -ForegroundColor Gray
+
+# Paso 1/6: Comprobación informativa de virtualización de CPU en BIOS/Windows
+Write-Host '[1/6] Verificando compatibilidad de virtualizacion del procesador...'
+try {{
+  $cpu = Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($cpu -and ($cpu.VirtualizationFirmwareEnabled -eq $false)) {{
+    Write-Host 'AVISO: La virtualizacion VT-x/SVM parece desactivada en BIOS. El instalador continuara, pero si Android TV no arranca deberas activar Virtualizacion (VT-x / AMD-V) y Plataforma de hipervisor de Windows.' -ForegroundColor Yellow
+  }} else {{
+    Write-Host 'Virtualizacion verificada correctamente.' -ForegroundColor Green
+  }}
+}} catch {{
+  Write-Host 'No se pudo consultar WMI de virtualizacion; continuando...' -ForegroundColor DarkGray
+}}
+
+# Paso 2/6: Asegurar Java 17+ portátil (sdkmanager/avdmanager requieren JVM) sin obligar al usuario a instalar JDK
+Write-Host '[2/6] Verificando Java 17+ portátil para Android Tools...'
+$runtimeDir = "$env:LOCALAPPDATA\WinTV-Runtime"
+$jreBase = "$runtimeDir\jre"
+New-Item -ItemType Directory -Force -Path $jreBase | Out-Null
+
+$hasModernJava = $false
+$javaCmd = Get-Command java.exe -ErrorAction SilentlyContinue
+if ($javaCmd) {{
+  try {{
+    $verOut = (& $javaCmd.Source -version 2>&1) -join ' '
+    if ($verOut -match '"(17|18|19|20|21|22|23|24)\.') {{
+      $hasModernJava = $true
+    }}
+  }} catch {{}}
+}}
+
+$portableJavaExe = Get-ChildItem -Path $jreBase -Filter "java.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $hasModernJava -and -not $portableJavaExe) {{
+  Write-Host 'Descargando Java 17 portatil (Eclipse Temurin JRE)...' -ForegroundColor Cyan
+  $jreZip = "$env:TEMP\temurin-jre17.zip"
+  Invoke-WebRequest -Uri 'https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse?project=jdk' -OutFile $jreZip
+  Expand-Archive -Path $jreZip -DestinationPath $jreBase -Force
+  Remove-Item -Force $jreZip
+  $portableJavaExe = Get-ChildItem -Path $jreBase -Filter "java.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+}}
+
+if ($portableJavaExe -and -not $hasModernJava) {{
+  $javaHomeDir = Split-Path (Split-Path $portableJavaExe.FullName -Parent) -Parent
+  $env:JAVA_HOME = $javaHomeDir
+  $env:PATH = "$(Split-Path $portableJavaExe.FullName -Parent);$env:PATH"
+  Write-Host "Usando Java portatil en $javaHomeDir" -ForegroundColor Green
+}}
+
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 $cmdline = "$sdk\cmdline-tools\latest"
 if (-not (Test-Path "$cmdline\bin\sdkmanager.bat")) {{
-  Write-Host '[1/5] Descargando Android Command-Line Tools...'
+  Write-Host '[3/6] Descargando Android Command-Line Tools...'
   New-Item -ItemType Directory -Force -Path "$sdk\cmdline-tools" | Out-Null
   $zip = "$env:TEMP\cmdline-tools.zip"
   Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-13114758_latest.zip' -OutFile $zip
@@ -1204,17 +1324,25 @@ if (-not (Test-Path "$cmdline\bin\sdkmanager.bat")) {{
   Remove-Item -Recurse -Force $tmp
 }}
 [Environment]::SetEnvironmentVariable('ANDROID_HOME', $sdk, 'User')
+[Environment]::SetEnvironmentVariable('ANDROID_SDK_ROOT', $sdk, 'User')
 $env:ANDROID_HOME = $sdk
+$env:ANDROID_SDK_ROOT = $sdk
 $sdkmgr = "$cmdline\bin\sdkmanager.bat"
 $avdmgr = "$cmdline\bin\avdmanager.bat"
-Write-Host '[2/5] Aceptando licencias...'
+
+Write-Host '[4/6] Aceptando licencias y descargando Google TV + Emulator + ADB (puede tardar varios minutos)...'
 1..30 | ForEach-Object {{ 'y' }} | & $sdkmgr --licenses | Out-Null
-Write-Host '[3/5] Descargando Google TV + Emulator + ADB (puede tardar varios minutos)...'
 & $sdkmgr 'platform-tools' 'emulator' 'system-images;android-36;google-tv;x86_64'
-Write-Host '[4/5] Creando perfil {avd}...'
+
+Write-Host '[5/6] Creando y optimizando perfil {avd}...'
 'no' | & $avdmgr create avd --force --name '{avd}' --package 'system-images;android-36;google-tv;x86_64' --device 'tv_1080p'
-Write-Host '[5/5] Instalando Puente de Audio Digital WASAPI (scrcpy)...'
-$scrcpyDir = "$env:LOCALAPPDATA\WinTV\scrcpy"
+$avdCfg = "$env:USERPROFILE\.android\avd\{avd}.avd\config.ini"
+if (Test-Path $avdCfg) {{
+  Add-Content -Path $avdCfg -Value "`nshowDeviceFrame=no`nskin.dynamic=no`nhw.initialOrientation=landscape`nPlayStore.enabled=yes`nhw.ramSize=4096`nhw.gpu.enabled=yes`nhw.gpu.mode=host`nhw.keyboard=yes`nhw.dPad=yes`nhw.audioOutput=yes`nhw.audioInput=no"
+}}
+
+Write-Host '[6/6] Instalando Puente de Audio Digital WASAPI (scrcpy) en WinTV-Runtime...'
+$scrcpyDir = "$runtimeDir\scrcpy"
 New-Item -ItemType Directory -Force -Path $scrcpyDir | Out-Null
 try {{
   $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Genymobile/scrcpy/releases/latest' -Headers @{{'User-Agent'='WinTV'}}
@@ -1232,7 +1360,7 @@ try {{
 }} catch {{
   Write-Host "Aviso: no se pudo descargar scrcpy automáticamente ($($_.Exception.Message))" -ForegroundColor Yellow
 }}
-Write-Host 'Listo! Ya puedes volver a WinTV y abrir Android TV.' -ForegroundColor Green
+Write-Host 'Listo! Android TV quedo instalado y configurado. Ya puedes volver a WinTV y abrirlo.' -ForegroundColor Green
 Read-Host 'Presiona Enter para cerrar'
 "#,
         avd = avd_name

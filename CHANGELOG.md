@@ -2,6 +2,20 @@
 
 Todos los cambios relevantes de cada release quedan documentados aquí.
 
+## [v2.1.0] — Documentación Senior, Instalador Autocontenido y Experiencia Amigable
+
+### Novedades de compatibilidad (sin herramientas dev en el PC)
+* **Instalador Windows NSIS autocontenido (`WinTV-2.1.0-Setup.exe`):**
+  * Incluye **WebView2 Evergreen Bootstrapper** (`embedBootstrapper`), idiomas Español/Inglés automáticos y hooks en [installer-hooks.nsh](wintv-app/src-tauri/packaging/windows/installer-hooks.nsh) para registrar la regla de Firewall en redes privadas (`TCP 8765`).
+  * Los componentes portátiles descargados (**Java 17 JRE Temurin** + **`scrcpy`**) ahora viven en `%LOCALAPPDATA%\WinTV-Runtime\` para sobrevivir intactos ante futuras actualizaciones de WinTV.
+  * El asistente de instalación de Android TV funciona ahora en **6 pasos automáticos**: valida virtualización VT-x/SVM, descarga **Temurin JRE 17 portátil** si falta Java 17+, instala Android SDK/Google TV, configura el AVD optimizado e instala el sonido digital WASAPI.
+* **APK móvil `WinTV-Remote-2.1.0.apk` universal:**
+  * Permisos explícitos `VIBRATE` y `ACCESS_WIFI_STATE`, cámara opcional (`android:required="false"`) para tablets sin cámara, pantalla siempre encendida al usar **Mando Pro** (`setKeepScreenOn`) y manejo nativo del botón **Atrás** de Android (`OnBackPressedCallback`).
+
+### Documentación y experiencia para todo público
+* **Documentación profesional completa:** docstrings `//!` / `///` verificados con `cargo doc --no-deps` en los 8 módulos Rust, JSDoc en todos los archivos React/TypeScript de escritorio y móvil, y Javadoc completo en `MainActivity.java`.
+* **Interfaz cotidiana y clara:** banner guiado en Inicio si falta Android TV/Sonido Digital, diagnósticos rápidos visuales en Ajustes, opciones técnicas agrupadas bajo **`Opciones avanzadas (audio y rendimiento)`** e historial de últimos 3 PCs en la app móvil con guía en 2 pasos.
+
 ## [v2.0.0] — Depuración Estructural, Multi-Tienda PC, Instancia Única y Compatibilidad Ampliada
 
 ### Arquitectura, estabilidad y depuración

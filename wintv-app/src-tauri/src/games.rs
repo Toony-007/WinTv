@@ -1,3 +1,9 @@
+//! Descubrimiento y lanzamiento nativo de juegos instalados en Windows.
+//!
+//! Escanea automáticamente bibliotecas de **Steam**, **Epic Games**, **GOG Galaxy**,
+//! **Ubisoft Connect**, **Xbox / PC Game Pass** y ejecutables personalizados mediante
+//! lectura directa de manifiestos locales y claves del Registro de Windows (`HKLM` / `HKCU`).
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
@@ -8,18 +14,28 @@ use winreg::RegKey;
 
 use crate::config::CustomApp;
 
+/// Representación unificada de un juego o aplicación PC en la interfaz de WinTV.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PcGame {
+    /// Identificador único con prefijo de tienda (ej. `"steam-1091500"`, `"gog-..."`).
     pub id: String,
+    /// Título legible del juego o programa.
     pub name: String,
-    pub source: String, // "steam" | "epic" | "gog" | "xbox" | "ubisoft" | "custom"
+    /// Origen de descubrimiento: `"steam"`, `"epic"`, `"gog"`, `"xbox"`, `"ubisoft"` o `"custom"`.
+    pub source: String,
+    /// URI de protocolo (`steam://`, `uplay://`) o ruta absoluta a `.exe`.
     pub launch_target: String,
+    /// Argumentos opcionales para ejecutables locales.
     pub args: Option<String>,
+    /// URL de carátula horizontal de tarjeta si la tienda la provee.
     pub artwork: Option<String>,
+    /// URL de arte panorámico para el hero banner superior.
     pub hero_artwork: Option<String>,
+    /// Color de acento asociado a la tienda o juego.
     pub accent: String,
 }
 
+/// Localiza la carpeta raíz de instalación de Steam consultando `HKCU` y rutas estándar.
 fn find_steam_root() -> Option<PathBuf> {
     if let Ok(hkcu) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") {
         if let Ok(path) = hkcu.get_value::<String, _>("SteamPath") {
@@ -42,6 +58,7 @@ fn find_steam_root() -> Option<PathBuf> {
     None
 }
 
+/// Extrae rutas de bibliotecas secundarias declaradas en `libraryfolders.vdf` de Steam.
 fn extract_vdf_paths(content: &str) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for line in content.lines() {
@@ -60,6 +77,7 @@ fn extract_vdf_paths(content: &str) -> Vec<PathBuf> {
     paths
 }
 
+/// Extrae el valor asociado a una clave dentro de un manifiesto ACF de Steam.
 fn parse_acf_field(content: &str, key: &str) -> Option<String> {
     let needle = format!("\"{}\"", key);
     for line in content.lines() {
@@ -74,6 +92,7 @@ fn parse_acf_field(content: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Escanea todas las bibliotecas de Steam filtrando redistribuibles y capas Proton/Runtime.
 pub fn scan_steam_games() -> Vec<PcGame> {
     let mut games = Vec::new();
     let Some(steam_root) = find_steam_root() else {
@@ -110,6 +129,7 @@ pub fn scan_steam_games() -> Vec<PcGame> {
             let Some(appid) = parse_acf_field(&acf, "appid") else {
                 continue;
             };
+            // Omitimos Steamworks Common Redistributables (228980) y duplicados entre bibliotecas.
             if appid == "228980" || !seen_ids.insert(appid.clone()) {
                 continue;
             }
@@ -156,6 +176,7 @@ pub fn scan_steam_games() -> Vec<PcGame> {
     games
 }
 
+/// Estructura parcial de los archivos `.item` de Epic Games Launcher.
 #[derive(Deserialize)]
 struct EpicManifest {
     #[serde(rename = "DisplayName")]
@@ -168,6 +189,7 @@ struct EpicManifest {
     app_name: Option<String>,
 }
 
+/// Escanea manifiestos `.item` instalados por Epic Games Launcher en `ProgramData`.
 pub fn scan_epic_games() -> Vec<PcGame> {
     let mut games = Vec::new();
     let manifests_dir = Path::new(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests");
@@ -207,6 +229,7 @@ pub fn scan_epic_games() -> Vec<PcGame> {
     games
 }
 
+/// Escanea juegos instalados de GOG Galaxy leyendo `HKLM\SOFTWARE\[WOW6432Node\]GOG.com\Games`.
 pub fn scan_gog_games() -> Vec<PcGame> {
     let mut games = Vec::new();
     let mut seen = HashSet::new();
@@ -250,6 +273,7 @@ pub fn scan_gog_games() -> Vec<PcGame> {
     games
 }
 
+/// Escanea instalaciones de Ubisoft Connect y genera URIs `uplay://launch/<id>/0`.
 pub fn scan_ubisoft_games() -> Vec<PcGame> {
     let mut games = Vec::new();
     let mut seen = HashSet::new();
@@ -293,6 +317,7 @@ pub fn scan_ubisoft_games() -> Vec<PcGame> {
     games
 }
 
+/// Extrae un atributo XML simple sin añadir dependencias externas de parseo XML.
 fn extract_xml_attr(snippet: &str, attr: &str) -> Option<String> {
     let needle = format!("{}=\"", attr);
     let idx = snippet.find(&needle)?;
@@ -306,6 +331,7 @@ fn extract_xml_attr(snippet: &str, attr: &str) -> Option<String> {
     }
 }
 
+/// Escanea carpetas estándar de Xbox / PC Game Pass buscando manifiestos `MicrosoftGame.config`.
 pub fn scan_xbox_games() -> Vec<PcGame> {
     let mut games = Vec::new();
     for root in [r"C:\XboxGames", r"D:\XboxGames"] {
@@ -344,11 +370,17 @@ pub fn scan_xbox_games() -> Vec<PcGame> {
                         rd.flatten()
                             .map(|e| e.path())
                             .find(|p| {
-                                p.extension().and_then(|s| s.to_str()).map(|s| s.eq_ignore_ascii_case("exe")).unwrap_or(false)
+                                p.extension()
+                                    .and_then(|s| s.to_str())
+                                    .map(|s| s.eq_ignore_ascii_case("exe"))
+                                    .unwrap_or(false)
                                     && !p
                                         .file_name()
                                         .and_then(|s| s.to_str())
-                                        .map(|n| n.to_lowercase().contains("crash") || n.to_lowercase().contains("helper"))
+                                        .map(|n| {
+                                            let lower = n.to_lowercase();
+                                            lower.contains("crash") || lower.contains("helper")
+                                        })
                                         .unwrap_or(false)
                             })
                     })
@@ -375,6 +407,7 @@ pub fn scan_xbox_games() -> Vec<PcGame> {
     games
 }
 
+/// Agrega todas las tiendas detectadas más las aplicaciones personalizadas, ordenadas alfabéticamente.
 pub fn collect_all_games(custom_apps: &[CustomApp]) -> Vec<PcGame> {
     let mut seen_ids = HashSet::new();
     let mut list = Vec::new();
@@ -410,6 +443,7 @@ pub fn collect_all_games(custom_apps: &[CustomApp]) -> Vec<PcGame> {
     list
 }
 
+/// Divide una cadena de argumentos respetando comillas dobles para rutas o perfiles con espacios.
 fn split_command_args(input: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
@@ -431,6 +465,7 @@ fn split_command_args(input: &str) -> Vec<String> {
     out
 }
 
+/// Ejecuta un protocolo URI de tienda (`steam://`, `uplay://`) o un ejecutable `.exe` con su directorio padre.
 pub fn launch_target(target: &str, args: Option<&str>) -> Result<(), String> {
     if target.contains("://") {
         Command::new("cmd")
@@ -442,6 +477,7 @@ pub fn launch_target(target: &str, args: Option<&str>) -> Result<(), String> {
 
     let path = Path::new(target);
     let mut cmd = Command::new(path);
+    // Establecemos current_dir en la carpeta del juego porque muchos motores buscan DLLs relativas.
     if let Some(parent) = path.parent() {
         if parent.exists() {
             cmd.current_dir(parent);

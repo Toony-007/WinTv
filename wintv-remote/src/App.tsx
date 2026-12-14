@@ -1,3 +1,12 @@
+/**
+ * @file Aplicación móvil **WinTV Remote** (control TV, Air-Mouse/teclado, Gamepad Pro y catálogo LAN).
+ *
+ * Se comunica en tiempo real con el servidor Axum de WinTV mediante WebSockets (`ws://<ip>:8765/ws`)
+ * y consulta estado/catálogo HTTP (`/api/info`, `/api/catalog`). Incluye segmentación limpia entre
+ * **Android TV** y **WinTV PC**, historial de PCs recientes, guía visual en 2 pasos, keep-screen-on
+ * en modo Mando y manejo nativo del botón Atrás de Android.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Tv,
@@ -50,12 +59,28 @@ declare global {
   interface Window {
     WinTVNative?: {
       setOrientation: (mode: "landscape" | "portrait" | "auto") => void;
+      setKeepScreenOn?: (enabled: boolean) => void;
     };
+    WinTVOnBack?: () => "handled" | "exit";
   }
 }
 
 const STORAGE_KEY = "wintv_server_url";
+const RECENT_PCS_KEY = "wintv_recent_pcs";
 
+/** Carga hasta 3 URLs de PCs guardadas recientemente para reconectar con un toque. */
+function loadRecentPcs(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_PCS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string").slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Normaliza dirección IP o URL ingresada añadiendo esquema `http://` y puerto `:8765` si faltan. */
 function normalizeBaseUrl(raw: string): string {
   let clean = raw.trim();
   if (!clean) return "";
@@ -91,13 +116,21 @@ export default function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const [recentPcs, setRecentPcs] = useState<string[]>(loadRecentPcs);
 
   const wsRef = useRef<WebSocket | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const lastBackExitRef = useRef<number>(0);
   const lastTouch = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const lastScrollY = useRef<number | null>(null);
   const lastMoveSent = useRef<number>(0);
 
+  /** Dispara vibración corta háptica si el dispositivo la soporta. */
+  const vibe = useCallback((ms = 12) => {
+    if (navigator.vibrate) navigator.vibrate(ms);
+  }, []);
+
+  /** Muestra un aviso breve flotante sobre la navegación inferior sin apilar timers. */
   const notifyAction = useCallback((msg: string) => {
     setActionToast(msg);
     if (toastTimerRef.current !== null) {
@@ -109,6 +142,7 @@ export default function App() {
     }, 2200);
   }, []);
 
+  /** Consulta `/api/info` para conocer el nombre del PC y si Android TV está encendido. */
   const fetchServerInfo = useCallback(async () => {
     if (!baseUrl) return;
     try {
@@ -116,14 +150,11 @@ export default function App() {
       const info = (await res.json()) as ServerInfo;
       setServerInfo(info);
     } catch {
-      // ignore transient network check
+      // Ignoramos errores transitorios cuando el PC aún está iniciando.
     }
   }, [baseUrl]);
 
-  const vibe = useCallback((ms = 12) => {
-    if (navigator.vibrate) navigator.vibrate(ms);
-  }, []);
-
+  /** Envía un comando JSON al servidor WebSocket adjuntando target explícito o modo actual. */
   const sendCmd = useCallback(
     (payload: Record<string, unknown>, explicitTarget?: "android" | "wintv") => {
       const ws = wsRef.current;
@@ -136,10 +167,16 @@ export default function App() {
     [target]
   );
 
+  /** Guarda la URL del PC en historial reciente y abre la conexión activa. */
   const connectTo = useCallback((rawUrl: string) => {
     const normalized = normalizeBaseUrl(rawUrl);
     if (!normalized) return;
     localStorage.setItem(STORAGE_KEY, normalized);
+    setRecentPcs((prev) => {
+      const next = [normalized, ...prev.filter((u) => u !== normalized)].slice(0, 3);
+      localStorage.setItem(RECENT_PCS_KEY, JSON.stringify(next));
+      return next;
+    });
     setServerInput(normalized.replace(/^https?:\/\//, ""));
     setBaseUrl(normalized);
     setShowConnectModal(false);
@@ -210,6 +247,43 @@ export default function App() {
       loadCatalog();
     }
   }, [tab, connected, loadCatalog]);
+
+  // Mantener la pantalla encendida en modo Mando Pro para no interrumpir partidas.
+  useEffect(() => {
+    window.WinTVNative?.setKeepScreenOn?.(tab === "gamepad");
+    return () => {
+      window.WinTVNative?.setKeepScreenOn?.(false);
+    };
+  }, [tab]);
+
+  // Manejo intuitivo del botón/gesto Atrás de Android: cierra modal -> vuelve a Control -> doble toque para salir.
+  useEffect(() => {
+    window.WinTVOnBack = () => {
+      if (showConnectModal) {
+        setScanning(false);
+        setShowConnectModal(false);
+        return "handled";
+      }
+      if (tab !== "tv") {
+        if (landscape) {
+          setLandscape(false);
+          window.WinTVNative?.setOrientation("portrait");
+        }
+        setTab("tv");
+        return "handled";
+      }
+      const now = Date.now();
+      if (now - lastBackExitRef.current < 1800) {
+        return "exit";
+      }
+      lastBackExitRef.current = now;
+      notifyAction("Pulsa Atrás otra vez para salir");
+      return "handled";
+    };
+    return () => {
+      delete window.WinTVOnBack;
+    };
+  }, [showConnectModal, tab, landscape, notifyAction]);
 
   const handleSelectTab = (next: Tab) => {
     if (next !== "gamepad" && landscape) {
@@ -385,7 +459,7 @@ export default function App() {
           <div className="brand">
             <Tv size={19} color="#38bdf8" />
             <span>WinTV</span>
-            <span className="brand-ver">v2.0</span>
+            <span className="brand-ver">v2.1</span>
           </div>
           <div className="topbar-right">
             {tab !== "tv" && tab !== "apps" && (
@@ -412,6 +486,21 @@ export default function App() {
       )}
 
       <main className={`main-area ${landscape ? "no-pad" : ""}`}>
+        {!connected && !landscape && (
+          <button
+            className="android-state-bar"
+            style={{ width: "100%", textAlign: "left", borderColor: "rgba(248, 113, 113, 0.4)" }}
+            onClick={() => setShowConnectModal(true)}
+          >
+            <span style={{ color: "#fca5a5" }}>
+              {baseUrl
+                ? "Sin conexión con el PC. Toca aquí para escanear QR o cambiar PC."
+                : "Toca aquí para conectar con WinTV en tu PC (QR o IP Wi-Fi)."}
+            </span>
+            <span className="status-chip off">Conectar</span>
+          </button>
+        )}
+
         {tab === "tv" && (
           <div className="tv-remote-layout">
             {/* Segmented View Switcher: Android TV vs WinTV PC */}
@@ -963,6 +1052,12 @@ export default function App() {
                 <X size={16} />
               </button>
             </div>
+            <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 10px", lineHeight: 1.4 }}>
+              <strong>Paso 1:</strong> Conecta tu celular al mismo Wi-Fi de tu computador.
+              <br />
+              <strong>Paso 2:</strong> En WinTV ve a <strong>Ajustes</strong> (o pulsa{" "}
+              <em>Conectar Celular</em>) y escanea el código QR.
+            </p>
             <div className="input-row" style={{ marginBottom: 10 }}>
               <input
                 className="text-input"
@@ -982,6 +1077,26 @@ export default function App() {
               <QrCode size={16} />
               {scanning ? "Cancelar escáner QR" : "Escanear QR de WinTV"}
             </button>
+            {recentPcs.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <div className="audio-label" style={{ marginBottom: 6 }}>
+                  PCs conectados recientemente
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {recentPcs.map((pcUrl) => (
+                    <button
+                      key={pcUrl}
+                      className="btn compact"
+                      style={{ justifyContent: "space-between", padding: "8px 12px" }}
+                      onClick={() => connectTo(pcUrl)}
+                    >
+                      <span>{pcUrl.replace(/^https?:\/\//, "")}</span>
+                      <span style={{ color: "#38bdf8" }}>Reconectar</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {scanning && <div id="qr-reader" style={{ marginTop: 12 }} />}
             {statusMsg && (
               <p style={{ color: "#fca5a5", fontSize: 12, marginTop: 8 }}>{statusMsg}</p>

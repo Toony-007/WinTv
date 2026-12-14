@@ -1,10 +1,21 @@
+//! Gestión de ventanas de streaming TV (WebView2 integrado y modo DRM en Edge/Chrome).
+//!
+//! Permite abrir YouTube Leanback con User-Agent de Smart TV dentro de una ventana
+//! sin bordes de WinTV, o delegar plataformas con DRM estricto (Netflix, Prime Video,
+//! Disney+, Max) a Microsoft Edge `--app=<url> --start-fullscreen` para soportar Widevine 1080p/4K.
+
 use std::path::Path;
 use std::process::Command;
 use tauri::{window::Color, AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+/// User-Agent de Smart TV Tizen para desbloquear la interfaz Leanback controlada por cruceta.
 const SMART_TV_UA: &str =
     "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 TV Safari/537.36";
 
+/// Abre una URL en modo aplicación de pantalla completa usando Microsoft Edge o Chrome.
+///
+/// Útil cuando el usuario activa el modo DRM HD/4K, ya que Edge Evergreen incluye
+/// módulos CDM Widevine que no siempre están presentes en WebView2 embebido.
 pub fn open_edge_app_fullscreen(url: &str) -> Result<String, String> {
     let edge_candidates = [
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -41,6 +52,10 @@ pub fn open_edge_app_fullscreen(url: &str) -> Result<String, String> {
     Ok("Abierto en navegador del sistema.".into())
 }
 
+/// Abre o enfoca una ventana hija `tv-<id>` con el servicio de streaming seleccionado.
+///
+/// Deja intacta la tecla `Escape` para que funcione como "Atrás" dentro de reproductores
+/// web (como YouTube TV) y reserva `BrowserHome` o `Alt+Inicio` para cerrar y volver a WinTV.
 pub fn open_tv_webview(
     app: &AppHandle,
     id: &str,
@@ -109,6 +124,7 @@ pub fn open_tv_webview(
     Ok(())
 }
 
+/// Cierra todas las ventanas hijas de streaming (`tv-*`) al regresar al launcher principal.
 pub fn close_all_tv_webviews(app: &AppHandle) {
     for (label, win) in app.webview_windows() {
         if label.starts_with("tv-") {

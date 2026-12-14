@@ -1,3 +1,9 @@
+//! Núcleo de orquestación Tauri de **WinTV**.
+//!
+//! Coordina la instancia única en Windows, los comandos asíncronos expuestos al frontend
+//! React (`invoke(...)`), el ciclo de vida del puente de audio WASAPI / pipe ADB al cerrar
+//! y el arranque paralelo del bucle de mandos HID y el servidor remoto LAN.
+
 mod android_tv;
 mod config;
 mod games;
@@ -46,6 +52,7 @@ struct ManagedState {
     all_ips: Vec<String>,
 }
 
+/// Enruta el lanzamiento de streaming, juegos PC, Android TV o Google Play Store desde UI o móvil.
 pub fn launch_item_internal(
     app: &AppHandle,
     config_arc: &Arc<Mutex<WinTvConfig>>,
@@ -129,6 +136,7 @@ fn build_pairing_info(
     }
 }
 
+/// Recopila el estado inicial del dashboard (tiendas PC, Android TV, QR LAN y mandos) sin bloquear el hilo UI.
 #[tauri::command]
 async fn get_dashboard_data(state: State<'_, ManagedState>) -> Result<DashboardData, String> {
     let cfg = state.config.lock().unwrap().clone();
@@ -183,6 +191,7 @@ async fn launch_item(
         .map_err(|e| e.to_string())?
 }
 
+/// Alterna la presencia de una tarjeta en la lista persistente de Favoritos y devuelve la lista actualizada.
 #[tauri::command]
 fn toggle_favorite(state: State<ManagedState>, id: String) -> Result<Vec<String>, String> {
     let mut cfg = state.config.lock().unwrap();
@@ -249,6 +258,7 @@ fn move_wintv_next_monitor(app: AppHandle) -> Result<String, String> {
     input_win::move_wintv_next_monitor(&app)
 }
 
+/// Persiste preferencias del sistema (pantalla completa al iniciar, Air-Mouse, Edge DRM y autostart).
 #[tauri::command]
 fn update_system_settings(
     state: State<ManagedState>,
@@ -384,6 +394,7 @@ async fn set_android_audio_settings(
     .map_err(|e| e.to_string())?
 }
 
+/// Configura backend GPU y memoria RAM asignada al emulador Android TV en futuras ejecuciones.
 #[tauri::command]
 fn set_android_hw_settings(
     state: State<ManagedState>,
@@ -449,6 +460,7 @@ fn power_action(app: AppHandle, action: String) {
     }
 }
 
+/// Punto de entrada compartido de Tauri: valida instancia única, prepara estado, registra comandos y limpia procesos al salir.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if !input_win::acquire_single_instance_or_focus_existing() {

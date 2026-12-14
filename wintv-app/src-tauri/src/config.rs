@@ -1,66 +1,106 @@
+//! Gestión persistente de la configuración de WinTV y arranque automático en Windows.
+//!
+//! Almacena preferencias en `%APPDATA%\WinTV\config.json` aplicando valores por defecto
+//! seguros y migraciones automáticas entre versiones para que los usuarios que actualizan
+//! reciban las mejoras (p. ej. Audio Digital WASAPI y volumen 15/15) sin reconfigurar nada.
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 use winreg::enums::*;
 use winreg::RegKey;
 
+/// Servicio de streaming preconfigurado o detectado localmente en Windows.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamingApp {
+    /// Identificador único interno (ej. `"yt-tv"`, `"netflix"`).
     pub id: String,
+    /// Nombre legible mostrado en tarjetas y control remoto.
     pub name: String,
+    /// URL web del servicio en caso de abrirse en WebView2 o navegador DRM.
     pub url: String,
+    /// Categoría visible en la insignia de tarjeta (`"Streaming"`, `"Música"`, etc.).
     pub category: String,
+    /// Color de acento en formato hexadecimal.
     pub accent: String,
+    /// Descripción breve mostrada debajo del título.
     pub subtitle: String,
+    /// Si es `true`, inyecta un User-Agent de Smart TV (ideal para YouTube Leanback).
     pub use_tv_ua: bool,
+    /// Ruta a un ejecutable nativo instalado en el PC (ej. cliente de escritorio Stremio).
     pub local_exe: Option<String>,
 }
 
+/// Acceso directo personalizado agregado manualmente por el usuario (`.exe` o URL).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CustomApp {
+    /// Identificador único generado por timestamp (`"custom-..."`).
     pub id: String,
+    /// Nombre visible en la biblioteca de juegos/programas.
     pub name: String,
+    /// Ruta al ejecutable `.exe` o URI de lanzamiento.
     pub path: String,
+    /// Argumentos opcionales de línea de comandos (admite comillas).
     pub args: Option<String>,
+    /// Categoría lógica dentro de WinTV (`"custom"`).
     pub category: String,
+    /// Color opcional de la tarjeta.
     pub accent: Option<String>,
 }
 
+/// Valor por defecto del motor de audio Android TV (`"wasapi_digital"` vía `scrcpy`).
 fn default_audio_mode() -> String {
     "wasapi_digital".to_string()
 }
 
+/// Volumen inicial por defecto en Android TV (`15` = máximo limpio sobre el puente digital).
 fn default_audio_level() -> u8 {
     15
 }
 
+/// Modo gráfico por defecto del emulador Android TV (`"host"` = aceleración GPU nativa).
 fn default_gpu_mode() -> String {
     "host".to_string()
 }
 
+/// Memoria RAM por defecto asignada al emulador Android TV en megabytes (`4096` MB).
 fn default_ram_mb() -> u32 {
     4096
 }
 
+/// Estado completo de configuración persistida de WinTV.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WinTvConfig {
+    /// Puerto TCP usado por el servidor WebSocket/HTTP de control celular (por defecto `8765`).
     pub remote_port: u16,
+    /// Si `true`, WinTV inicia en pantalla completa sin bordes.
     pub fullscreen_on_start: bool,
+    /// Multiplicador de sensibilidad al mover el puntero Windows con el joystick (Air-Mouse).
     pub air_mouse_speed: f32,
+    /// Ruta manual opcional hacia la carpeta raíz del Android SDK.
     pub android_sdk_override: Option<String>,
+    /// Nombre del perfil AVD utilizado por Android TV (por defecto `"WinTV_AndroidTV"`).
     pub avd_name: String,
+    /// Motor de audio del emulador (`"wasapi_digital"`, `"dsound"`, `"hda_legacy"`, `"winaudio"`).
     #[serde(default = "default_audio_mode")]
     pub android_audio_mode: String,
+    /// Nivel objetivo de `STREAM_MUSIC` dentro de Android (`1..=15`).
     #[serde(default = "default_audio_level")]
     pub android_audio_level: u8,
+    /// Si `true`, plataformas sin User-Agent TV abren en Microsoft Edge App Fullscreen para soporte Widevine HD/4K.
     #[serde(default)]
     pub streaming_drm_external: bool,
+    /// Backend gráfico para QEMU Android Emulator (`"host"`, `"angle_d3d11"`, `"swiftshader_indirect"`).
     #[serde(default = "default_gpu_mode")]
     pub android_gpu_mode: String,
+    /// RAM asignada al emulador Android TV en MB (`2048..=8192`).
     #[serde(default = "default_ram_mb")]
     pub android_ram_mb: u32,
+    /// Catálogo de plataformas de streaming configuradas.
     pub streaming_apps: Vec<StreamingApp>,
+    /// Programas o juegos `.exe` agregados manualmente.
     pub custom_apps: Vec<CustomApp>,
+    /// IDs de tarjetas fijadas en la fila de Favoritos del inicio.
     pub favorites: Vec<String>,
 }
 
@@ -89,6 +129,7 @@ impl Default for WinTvConfig {
     }
 }
 
+/// Construye el catálogo base de streaming verificando instalaciones nativas locales (como Stremio).
 pub fn default_streaming_apps() -> Vec<StreamingApp> {
     let local_appdata = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let stremio_candidates = [
@@ -184,11 +225,16 @@ pub fn default_streaming_apps() -> Vec<StreamingApp> {
     ]
 }
 
+/// Devuelve la ruta absoluta del archivo `config.json` bajo `%APPDATA%\WinTV\`.
 pub fn config_path() -> PathBuf {
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join("WinTV").join("config.json")
 }
 
+/// Carga la configuración desde disco o crea una nueva con valores predeterminados.
+///
+/// Migra automáticamente configuraciones heredadas (`clean_48k` -> `wasapi_digital` y
+/// volumen `< 15` -> `15`) para asegurar experiencia óptima sin intervención del usuario.
 pub fn load_config() -> WinTvConfig {
     let path = config_path();
     if let Ok(raw) = fs::read_to_string(&path) {
@@ -216,6 +262,7 @@ pub fn load_config() -> WinTvConfig {
     cfg
 }
 
+/// Serializa y guarda la configuración de WinTV en `%APPDATA%\WinTV\config.json`.
 pub fn save_config(cfg: &WinTvConfig) -> Result<(), String> {
     let path = config_path();
     if let Some(parent) = path.parent() {
@@ -228,6 +275,7 @@ pub fn save_config(cfg: &WinTvConfig) -> Result<(), String> {
 const RUN_REG_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE_NAME: &str = "WinTV";
 
+/// Consulta en el Registro de Windows (`HKCU`) si WinTV está configurado para iniciar al arrancar sesión.
 pub fn is_autostart_enabled() -> bool {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     if let Ok(key) = hkcu.open_subkey(RUN_REG_PATH) {
@@ -236,6 +284,7 @@ pub fn is_autostart_enabled() -> bool {
     false
 }
 
+/// Registra o elimina la entrada de inicio automático de WinTV en `HKCU\...\Run`.
 pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (key, _) = hkcu

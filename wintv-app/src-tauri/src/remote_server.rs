@@ -1,3 +1,11 @@
+//! Servidor HTTP + WebSocket LAN para control remoto desde `WinTV-Remote.apk` o cualquier navegador.
+//!
+//! Expone tres endpoints en el puerto configurado (`0.0.0.0:8765`):
+//! - `GET /`: Interfaz web integrada (`WEB_REMOTE_HTML`) utilizable sin instalar APK.
+//! - `GET /api/info`: Metadatos de estado del PC, mando y Android TV.
+//! - `GET /api/catalog`: Catálogo unificado de streaming, juegos PC y apps Android TV.
+//! - `GET /ws`: Canal WebSocket bidireccional de baja latencia para cruceta, teclado, ratón y ventanas.
+
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -20,6 +28,7 @@ use crate::config::{StreamingApp, WinTvConfig};
 use crate::games::{self, PcGame};
 use crate::input_win::{self, InputState};
 
+/// Estado compartido pasado a cada handler HTTP/WebSocket de Axum.
 #[derive(Clone)]
 pub struct AppState {
     pub app: AppHandle,
@@ -29,6 +38,7 @@ pub struct AppState {
     pub lan_ip: String,
 }
 
+/// Respuesta JSON de `GET /api/info` consumida al conectar por la app móvil.
 #[derive(Serialize)]
 struct InfoResponse {
     name: String,
@@ -98,6 +108,11 @@ enum RemoteCmd {
     Ping,
 }
 
+/// Enumera IPs IPv4 LAN válidas priorizando Wi-Fi/Ethernet físicos sobre adaptadores virtuales.
+///
+/// Descarta direcciones loopback, link-local (`169.254.*`) e interfaces virtuales típicas
+/// de desarrollo (Docker, WSL, vEthernet, Hyper-V, VMware, VirtualBox, Tailscale) para
+/// que el QR de conexión funcione directamente desde el teléfono doméstico.
 pub fn detect_lan_ips() -> Vec<String> {
     let mut scored: Vec<(i32, String)> = Vec::new();
     if let Ok(ifaces) = local_ip_address::list_afinet_netifas() {
@@ -161,6 +176,7 @@ pub fn detect_lan_ips() -> Vec<String> {
     out
 }
 
+/// Inicia el servidor Axum en segundo plano escuchando sobre todas las interfaces (`0.0.0.0:PORT`).
 pub fn spawn_remote_server(state: AppState) {
     let port = {
         let cfg = state.config.lock().unwrap();
@@ -271,6 +287,7 @@ async fn handle_socket(mut socket: WebSocket, st: AppState) {
     let _ = st.app.emit("remote-clients", c);
 }
 
+/// Evalúa si un comando remoto debe dirigirse a Android TV según target explícito o foco actual.
 fn route_is_android(_st: &AppState, target: Option<&str>) -> bool {
     match target {
         Some("android") => true,
@@ -279,6 +296,7 @@ fn route_is_android(_st: &AppState, target: Option<&str>) -> bool {
     }
 }
 
+/// Despacha un comando WebSocket hacia Android TV, el WebView principal de WinTV o Windows.
 fn dispatch_cmd(st: &AppState, cmd: RemoteCmd) {
     let sdk_ov = {
         let cfg = st.config.lock().unwrap();
@@ -493,7 +511,7 @@ const WEB_REMOTE_HTML: &str = r#"<!doctype html>
 </head>
 <body>
 <header>
-  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v2.0</span></div>
+  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v2.1</span></div>
   <span id="status" class="badge off">Conectando...</span>
 </header>
 <main>

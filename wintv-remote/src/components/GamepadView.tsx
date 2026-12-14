@@ -1,19 +1,38 @@
+/**
+ * @file Vista de Gamepad Pro táctil y adaptable en orientación vertical u horizontal.
+ *
+ * Incluye 3 apariencias interactivas (`PlayStation`, `Xbox 360`, `Xbox One`), botones
+ * de hombro/gatillos mapeados a pestañas (`L1/R1`) y volumen (`L2/R2`), botón de Favoritos (`□/X`),
+ * y dos joysticks virtuales continuos para navegar y mover el cursor.
+ */
+
 import { useEffect, useRef } from "react";
 import { Maximize2, Minimize2, RotateCw } from "lucide-react";
 import { VirtualStick } from "./VirtualStick";
 
+/** Estilos de mando soportados en la interfaz táctil móvil. */
 export type ControllerSkin = "ps" | "x360" | "xone";
 
 interface GamepadViewProps {
+  /** Apariencia actual (`ps`, `x360`, `xone`). */
   skin: ControllerSkin;
+  /** Cambia la apariencia activa del mando. */
   onSkinChange: (skin: ControllerSkin) => void;
+  /** `true` cuando el mando está bloqueado en modo consola horizontal. */
   landscape: boolean;
+  /** Alterna entre modo vertical y horizontal comunicándolo al puente nativo Android. */
   onToggleLandscape: () => void;
+  /** Nombre del mando Bluetooth emparejado al teléfono, si existe. */
   hwGamepadName: string | null;
+  /** Envía un comando JSON por WebSocket al servidor de WinTV. */
   sendCmd: (payload: Record<string, unknown>) => void;
+  /** Dispara retroalimentación háptica corta en el teléfono. */
   vibe: (ms?: number) => void;
 }
 
+/**
+ * Renderiza el control estilo consola (vertical u horizontal) con sticks virtuales y cruceta.
+ */
 export function GamepadView({
   skin,
   onSkinChange,
@@ -26,6 +45,7 @@ export function GamepadView({
   const leftVec = useRef({ x: 0, y: 0 });
   const rightVec = useRef({ x: 0, y: 0 });
 
+  // Sondeo constante a ~41 Hz para traducir posición de ambos sticks en navegación o cursor.
   useEffect(() => {
     let lastDirSent = 0;
     const id = window.setInterval(() => {
@@ -173,7 +193,7 @@ export function GamepadView({
         <div className="gp-hw-banner">Mando Bluetooth activo: {hwGamepadName}</div>
       )}
 
-      {/* Shoulder triggers & bumpers */}
+      {/* Gatillos y botones superiores: volumen en L2/R2 y pestañas en L1/R1 */}
       <div className="gp-shoulders">
         <div className="gp-shoulder-pair">
           <button className="gp-bumper" onPointerDown={() => media("vol_down")}>
@@ -193,7 +213,7 @@ export function GamepadView({
         </div>
       </div>
 
-      {/* Landscape vs Portrait Ergonomic Console Deck */}
+      {/* Distribución ergonómica diferenciada para modo horizontal (consola) y vertical */}
       {landscape ? (
         <div className="gp-deck-land">
           <div className="gp-land-cluster">

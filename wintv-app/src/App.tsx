@@ -1,3 +1,12 @@
+/**
+ * @file Interfaz principal Smart TV de **WinTV** para escritorio Windows.
+ *
+ * Orquesta las 5 secciones principales (**Inicio**, **Juegos PC**, **Streaming**,
+ * **Android TV** y **Ajustes**), el carrusel dinámico de **Favoritos**, la
+ * navegación espacial mediante mando/móvil/teclado, diagnósticos simples para todo
+ * público y los ajustes avanzados ocultables de audio/GPU.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -27,11 +36,13 @@ import {
   Star,
   Cpu,
   ShieldCheck,
+  Sliders,
 } from "lucide-react";
 import { BrandCardArt } from "./components/BrandCardArt";
 import { focusFirstContentElement, useSpatialNav, NavCommand } from "./hooks/useSpatialNav";
 import { DashboardData, FocusedPreview, GamepadInfo, NavTab } from "./types";
 
+/** Pestañas de primer nivel visibles en la barra superior de WinTV. */
 const TABS: { id: NavTab; label: string; icon: typeof Home }[] = [
   { id: "home", label: "Inicio", icon: Home },
   { id: "games", label: "Juegos PC", icon: Gamepad2 },
@@ -40,6 +51,7 @@ const TABS: { id: NavTab; label: string; icon: typeof Home }[] = [
   { id: "settings", label: "Ajustes", icon: Settings },
 ];
 
+/** Nombres amigables para los filtros de tiendas de juegos PC. */
 const SOURCE_LABELS: Record<string, string> = {
   all: "Todos",
   steam: "Steam",
@@ -65,11 +77,13 @@ export default function App() {
   });
 
   const [gameSourceFilter, setGameSourceFilter] = useState<string>("all");
+  const [showAdvancedAndroid, setShowAdvancedAndroid] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customPath, setCustomPath] = useState("");
   const [apkPath, setApkPath] = useState("");
   const [isFullscreen, setIsFullscreen] = useState(true);
 
+  /** Muestra un mensaje temporal sin colisiones entre avisos consecutivos. */
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current !== null) {
@@ -81,6 +95,7 @@ export default function App() {
     }, 3400);
   }, []);
 
+  /** Solicita el estado consolidado del backend y rellena el banner Hero inicial. */
   const refreshData = useCallback(async () => {
     try {
       const res = await invoke<DashboardData>("get_dashboard_data");
@@ -119,6 +134,7 @@ export default function App() {
     }
   }, [showToast]);
 
+  // Carga inicial, reloj en vivo y limpieza del temporizador de toasts al desmontar.
   useEffect(() => {
     refreshData().then(() => {
       setTimeout(() => focusFirstContentElement(), 120);
@@ -138,22 +154,25 @@ export default function App() {
     };
   }, [refreshData]);
 
+  // Enfoca automáticamente el primer control útil del contenido al cambiar de pestaña.
   useEffect(() => {
     setTimeout(() => focusFirstContentElement(), 80);
   }, [tab]);
 
+  // Sondeo asíncrono cada 5s para reflejar estado de Android TV y sonido digital sin congelar la UI.
   useEffect(() => {
     const id = setInterval(async () => {
       try {
         const st = await invoke<DashboardData["android_status"]>("android_get_status");
         setData((prev) => (prev ? { ...prev, android_status: st } : prev));
       } catch {
-        // ignore
+        // Ignorar errores transitorios durante arranque o apagado del emulador.
       }
     }, 5000);
     return () => clearInterval(id);
   }, []);
 
+  /** Añade o quita una tarjeta de la fila de Favoritos persistida en `config.json`. */
   const handleToggleFavorite = useCallback(
     async (favId?: string) => {
       if (!favId) return;
@@ -169,6 +188,7 @@ export default function App() {
     [showToast]
   );
 
+  /** Maneja acciones de navegación globales que no son direcciones simples (`home`, `back`, `favorite`, pestañas). */
   const handleExtraNav = useCallback(
     (cmd: NavCommand) => {
       if (cmd === "back") {
@@ -204,6 +224,7 @@ export default function App() {
 
   const navDispatch = useSpatialNav(handleExtraNav);
 
+  // Suscripción a eventos emitidos desde Rust (navegación remota, mandos, clientes QR, texto y redimensionado).
   useEffect(() => {
     const unlisteners: Array<() => void> = [];
 
@@ -245,6 +266,7 @@ export default function App() {
     listen<string>("remote-text", (e) => {
       const active = document.activeElement as HTMLInputElement | null;
       if (active && active.tagName === "INPUT") {
+        // React controla los inputs mediante setter nativo; disparamos `input` tras mutar value.
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
         setter?.call(active, active.value + e.payload);
         active.dispatchEvent(new Event("input", { bubbles: true }));
@@ -266,6 +288,7 @@ export default function App() {
     };
   }, [navDispatch, showToast]);
 
+  /** Lanza streaming, juego PC, app Android o Google Play Store delegando al backend. */
   const launchItem = async (kind: string, id: string, label?: string) => {
     try {
       if (label) showToast(`Abriendo ${label}...`);
@@ -277,6 +300,7 @@ export default function App() {
     }
   };
 
+  /** Guarda preferencias de sistema y arranque aplicando cambios en vivo. */
   const handleSaveSystemSettings = async (patch: {
     fullscreen_on_start?: boolean;
     air_mouse_speed?: number;
@@ -298,6 +322,7 @@ export default function App() {
     }
   };
 
+  /** Añade un ejecutable o URL personalizado al catálogo de WinTV. */
   const handleAddCustom = async () => {
     if (!customName.trim() || !customPath.trim()) {
       showToast("Ingresa un nombre y la ruta al .exe o URL");
@@ -318,6 +343,7 @@ export default function App() {
     }
   };
 
+  /** Elimina un acceso personalizado guardado previamente. */
   const handleRemoveCustom = async (id: string) => {
     try {
       const updated = await invoke<DashboardData["games"]>("remove_custom_app", { id });
@@ -328,13 +354,14 @@ export default function App() {
     }
   };
 
+  /** Instala un paquete `.apk` local dentro de Android TV. */
   const handleInstallApk = async () => {
     if (!apkPath.trim()) {
       showToast("Escribe la ruta completa al archivo .apk");
       return;
     }
     try {
-      showToast("Instalando APK en Android TV...");
+      showToast("Instalando app en Android TV...");
       const res = await invoke<string>("android_install_apk", { apkPath: apkPath.trim() });
       showToast(res);
       setApkPath("");
@@ -357,7 +384,9 @@ export default function App() {
   const androidStatus = data?.android_status;
   const favorites = data?.config.favorites ?? [];
   const isPs = data?.gamepad_kind === "playstation";
+  const androidReady = Boolean(androidStatus?.sdk_found && androidStatus?.avd_exists);
 
+  /** Resuelve la lista de Favoritos cruzando IDs guardados con streaming, juegos y Android TV. */
   const favoriteItems = useMemo(() => {
     const out: Array<{
       favId: string;
@@ -417,7 +446,7 @@ export default function App() {
         out.push({
           favId: fid,
           title: aa.name,
-          subtitle: `Paquete Android: ${aa.package}`,
+          subtitle: `App Android TV`,
           badge: aa.is_store ? "Tienda" : "Android",
           accent: aa.is_store ? "#22c55e" : "#38bdf8",
           kind: aa.is_store ? "play_store" : "android",
@@ -428,6 +457,7 @@ export default function App() {
     return out;
   }, [favorites, streaming, games, androidApps]);
 
+  /** Tiendas con al menos 1 juego detectado para evitar mostrar filtros vacíos. */
   const availableSources = useMemo(() => {
     const counts: Record<string, number> = { all: games.length };
     for (const g of games) {
@@ -461,7 +491,7 @@ export default function App() {
             <Tv size={20} color="#fff" />
           </div>
           <span>WinTV</span>
-          <span className="tv-brand-ver">v{data?.version || "2.0.0"}</span>
+          <span className="tv-brand-ver">v{data?.version || "2.1.0"}</span>
         </div>
 
         <nav className="tv-nav" aria-label="Menú principal">
@@ -484,7 +514,7 @@ export default function App() {
         <div className="tv-status-group">
           {data?.air_mouse && (
             <span className="status-pill warn">
-              <MousePointer2 size={14} /> Air-Mouse
+              <MousePointer2 size={14} /> Ratón con mando
             </span>
           )}
           <span
@@ -498,13 +528,13 @@ export default function App() {
           <button
             data-nav="true"
             className={`status-pill ${(data?.pairing.clients_connected ?? 0) > 0 ? "ok" : ""}`}
-            title="Ver QR y conexión móvil en Ajustes"
+            title="Ver QR para conectar el celular en Ajustes"
             onClick={() => setTab("settings")}
           >
             <Smartphone size={14} />
             {(data?.pairing.clients_connected ?? 0) > 0
               ? `${data?.pairing.clients_connected} Celular`
-              : "QR Móvil"}
+              : "Conectar Celular"}
           </button>
           <span className="tv-clock">{clock}</span>
 
@@ -560,6 +590,58 @@ export default function App() {
       <main className="tv-content">
         {tab === "home" && (
           <>
+            {/* Banner guiado de primera vez cuando falta instalar Android TV o el sonido digital */}
+            {androidStatus && (!androidReady || !androidStatus.scrcpy_found) && (
+              <section
+                className="panel"
+                style={{
+                  marginBottom: 18,
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 14,
+                  borderColor: "rgba(52, 211, 153, 0.35)",
+                }}
+              >
+                <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+                  <h2 style={{ marginBottom: 4 }}>
+                    <Sparkles size={17} color="#34d399" />{" "}
+                    {!androidReady
+                      ? "Configura Google TV y Play Store en 1 clic"
+                      : "Activa el Sonido Digital HD sin interferencias"}
+                  </h2>
+                  <p style={{ marginBottom: 0 }}>
+                    {!androidReady
+                      ? "Descarga e instala automáticamente Android TV, Google Play Store y todo lo necesario en este PC sin pasos complicados."
+                      : "Falta descargar el módulo de sonido limpio para Android TV. Se instala automáticamente en unos segundos."}
+                  </p>
+                </div>
+                <button
+                  data-nav="true"
+                  className="tv-action-btn primary"
+                  onClick={() => {
+                    if (!androidReady) {
+                      invoke<string>("android_portable_setup")
+                        .then(showToast)
+                        .catch((e) => showToast(String(e)));
+                    } else {
+                      showToast("Descargando módulo de sonido digital HD...");
+                      invoke<string>("android_install_scrcpy")
+                        .then((m) => {
+                          showToast(m);
+                          refreshData();
+                        })
+                        .catch((e) => showToast(String(e)));
+                    }
+                  }}
+                >
+                  <Download size={16} />{" "}
+                  {!androidReady ? "Instalar Android TV Automáticamente" : "Instalar Sonido Digital HD"}
+                </button>
+              </section>
+            )}
+
             <section className="hero-banner">
               {preview.artwork && <img className="hero-art" src={preview.artwork} alt="" />}
               <div className="hero-vignette" />
@@ -598,13 +680,13 @@ export default function App() {
               <div className="hero-hints">
                 {isPs ? (
                   <>
-                    <span>PS4/PS5: ✕ Abrir · ○ Atrás · □ Favorito · L1/R1 Pestañas · L2/R2 Vol</span>
-                    <span>Botón PS = WinTV · Share = Home Google TV · Options = F11</span>
+                    <span>Mando PS4/PS5: ✕ Abrir · ○ Atrás · □ Favorito · L1/R1 Pestañas</span>
+                    <span>Botón PS = WinTV · Share = Google TV · L2/R2 = Volumen</span>
                   </>
                 ) : (
                   <>
                     <span>Mando: A Abrir · B Atrás · X Favorito · LB/RB Pestañas · LT/RT Vol</span>
-                    <span>Back+Start = Volver a WinTV · LB+RB+Back = Air-Mouse · F11 Ventana</span>
+                    <span>Back+Start = Volver a WinTV · F11 = Ventana / Pantalla completa</span>
                   </>
                 )}
               </div>
@@ -614,7 +696,7 @@ export default function App() {
               <section className="section-block">
                 <div className="section-header">
                   <h2 className="section-title">
-                    <Star size={18} color="#fbbf24" fill="#fbbf24" /> Favoritos
+                    <Star size={18} color="#fbbf24" fill="#fbbf24" /> Tus Favoritos
                   </h2>
                 </div>
                 <div className="carousel-row">
@@ -683,7 +765,7 @@ export default function App() {
                         badge: app.local_exe
                           ? "App PC Nativa"
                           : data?.config.streaming_drm_external && !app.use_tv_ua
-                          ? "Edge DRM HD/4K"
+                          ? "Edge HD/4K"
                           : "Streaming TV",
                         accent: app.accent,
                         artwork: null,
@@ -721,7 +803,7 @@ export default function App() {
                     onFocus={() =>
                       setPreview({
                         title: "Agregar juegos o programas",
-                        subtitle: "No se detectaron juegos aún. Añade cualquier .exe en Ajustes.",
+                        subtitle: "Añade cualquier juego o programa .exe desde la pestaña Ajustes.",
                         badge: "PC Gaming",
                         accent: "#a855f7",
                       })
@@ -732,7 +814,7 @@ export default function App() {
                     <div className="tv-card-scrim" />
                     <div className="tv-card-body">
                       <span className="tv-card-badge">Acceso rápido</span>
-                      <h3 className="tv-card-title">Agregar juego / .EXE</h3>
+                      <h3 className="tv-card-title">Agregar juego / programa</h3>
                       <p className="tv-card-sub">Configura tus accesos directos</p>
                     </div>
                   </button>
@@ -747,7 +829,7 @@ export default function App() {
                     onFocus={() =>
                       setPreview({
                         title: g.name,
-                        subtitle: `Ejecutar nativamente en Windows (${g.source.toUpperCase()})`,
+                        subtitle: `Ejecutar directamente en este PC (${g.source.toUpperCase()})`,
                         badge: g.source.toUpperCase(),
                         accent: g.accent,
                         artwork: g.hero_artwork || g.artwork,
@@ -795,9 +877,9 @@ export default function App() {
                     setPreview({
                       title: "Entorno Google TV / Android TV",
                       subtitle: androidStatus?.running
-                        ? "Android TV activo — pulsa F11 para alternar modo ventana o mover entre pantallas"
-                        : "Inicia el sistema Google TV oficial con Audio Digital WASAPI y aceleración GPU",
-                      badge: "Google TV Engine",
+                        ? "Android TV activo — pulsa F11 para ventana o mover entre pantallas"
+                        : "Abre Google TV completo con Play Store, Crunchyroll, YouTube TV y sonido limpio",
+                      badge: "Google TV",
                       accent: "#10b981",
                       launchKind: "android_tv",
                       launchId: "start",
@@ -809,10 +891,10 @@ export default function App() {
                   <div className="tv-card-scrim" />
                   <div className="tv-card-body">
                     <span className="tv-card-badge">
-                      {androidStatus?.running ? "ACTIVO" : "LISTO"}
+                      {androidStatus?.running ? "ENCENDIDO" : "LISTO"}
                     </span>
-                    <h3 className="tv-card-title">Entorno Android TV</h3>
-                    <p className="tv-card-sub">F11 Ventana / Pantalla Completa</p>
+                    <h3 className="tv-card-title">Abrir Android TV</h3>
+                    <p className="tv-card-sub">Apps de TV y Google Play Store</p>
                   </div>
                 </button>
 
@@ -830,8 +912,10 @@ export default function App() {
                       onFocus={() =>
                         setPreview({
                           title: a.name,
-                          subtitle: `Paquete Android: ${a.package}`,
-                          badge: a.is_store ? "Play Store" : "App Android",
+                          subtitle: a.is_store
+                            ? "Descarga apps de TV directamente desde Google Play Store"
+                            : "Aplicación instalada en tu Android TV",
+                          badge: a.is_store ? "Play Store" : "App Android TV",
                           accent: a.is_store ? "#22c55e" : "#38bdf8",
                           launchKind: a.is_store ? "play_store" : "android",
                           launchId: a.package,
@@ -850,9 +934,11 @@ export default function App() {
                       />
                       <div className="tv-card-scrim" />
                       <div className="tv-card-body">
-                        <span className="tv-card-badge">{a.is_store ? "Tienda" : "Android"}</span>
+                        <span className="tv-card-badge">{a.is_store ? "Tienda" : "Android TV"}</span>
                         <h3 className="tv-card-title">{a.name}</h3>
-                        <p className="tv-card-sub">{a.package}</p>
+                        <p className="tv-card-sub">
+                          {a.is_store ? "Instalar nuevas aplicaciones" : "Abrir en Android TV"}
+                        </p>
                       </div>
                     </button>
                   );
@@ -868,14 +954,14 @@ export default function App() {
               <h2 className="section-title">Biblioteca de Juegos y Programas PC</h2>
               <div className="btn-row">
                 <button data-nav="true" className="tv-action-btn" onClick={refreshData}>
-                  <RefreshCw size={16} /> Reescanear tiendas
+                  <RefreshCw size={16} /> Buscar nuevos juegos
                 </button>
                 <button
                   data-nav="true"
                   className="tv-action-btn primary"
                   onClick={() => setTab("settings")}
                 >
-                  <Plus size={16} /> Añadir .EXE manual
+                  <Plus size={16} /> Añadir programa manual
                 </button>
               </div>
             </div>
@@ -920,7 +1006,7 @@ export default function App() {
                   <div className="tv-card-body">
                     <span className="tv-card-badge">{g.source}</span>
                     <h3 className="tv-card-title">{g.name}</h3>
-                    <p className="tv-card-sub">{g.launch_target}</p>
+                    <p className="tv-card-sub">Listo para jugar en tu PC</p>
                   </div>
                 </button>
               ))}
@@ -931,7 +1017,7 @@ export default function App() {
         {tab === "streaming" && (
           <section>
             <div className="section-header">
-              <h2 className="section-title">Streaming &amp; Navegación TV</h2>
+              <h2 className="section-title">Streaming &amp; Televisión en Pantalla Grande</h2>
               <button
                 data-nav="true"
                 className={`tv-action-btn ${data?.config.streaming_drm_external ? "primary" : ""}`}
@@ -943,10 +1029,14 @@ export default function App() {
               >
                 <ShieldCheck size={16} />
                 {data?.config.streaming_drm_external
-                  ? "DRM 1080p/4K: Edge App Activo"
-                  : "Reproductor: WebView TV Integrado"}
+                  ? "Video HD/4K (Edge) Activado"
+                  : "Reproductor Integrado Activo"}
               </button>
             </div>
+            <p style={{ color: "var(--muted)", fontSize: 13.5, marginTop: 0, marginBottom: 14 }}>
+              Si Netflix, Prime Video o Disney+ te muestran pantalla negra o baja resolución, activa{" "}
+              <strong>Video HD/4K (Edge)</strong> para abrirlos en pantalla completa con máxima calidad.
+            </p>
             <div className="grid-cards">
               {streaming.map((app) => (
                 <button
@@ -973,22 +1063,19 @@ export default function App() {
         {tab === "android" && (
           <div className="panel-grid">
             <div className="panel">
-              <h2>Motor Android TV &amp; Google Play Store</h2>
-              <p>
-                Estado SDK:{" "}
-                <strong>{androidStatus?.sdk_found ? "Instalado" : "No detectado"}</strong> · Perfil{" "}
-                <strong>{androidStatus?.avd_name}</strong>:{" "}
-                <strong>{androidStatus?.avd_exists ? "Listo" : "Pendiente"}</strong> · Motor:{" "}
-                <strong>{androidStatus?.running ? "En ejecución" : "Detenido"}</strong> · Audio
-                WASAPI:{" "}
-                <strong>
-                  {androidStatus?.audio_bridge_active
-                    ? "Activo (Sin Estática)"
-                    : androidStatus?.scrcpy_found
-                    ? "Listo"
-                    : "No instalado"}
-                </strong>
-              </p>
+              <h2>Google TV / Android TV</h2>
+              <div className="btn-row" style={{ marginBottom: 14 }}>
+                <span className={`status-pill ${androidReady ? "ok" : "warn"}`}>
+                  Sistema Android TV: {androidReady ? "Listo" : "Sin instalar"}
+                </span>
+                <span className={`status-pill ${androidStatus?.running ? "ok" : ""}`}>
+                  Estado: {androidStatus?.running ? "Encendido" : "En espera"}
+                </span>
+                <span className={`status-pill ${androidStatus?.scrcpy_found ? "ok" : "warn"}`}>
+                  Sonido TV: {androidStatus?.scrcpy_found ? "Digital HD sin estática" : "Estándar"}
+                </span>
+              </div>
+
               <div className="btn-row">
                 <button
                   data-nav="true"
@@ -1013,7 +1100,7 @@ export default function App() {
                       .catch((e) => showToast(String(e)))
                   }
                 >
-                  <Home size={16} /> Home Google TV
+                  <Home size={16} /> Inicio Google TV
                 </button>
                 <button
                   data-nav="true"
@@ -1024,7 +1111,7 @@ export default function App() {
                       .catch((e) => showToast(String(e)))
                   }
                 >
-                  <Settings size={16} /> Configuración TV
+                  <Settings size={16} /> Ajustes del TV
                 </button>
                 <button
                   data-nav="true"
@@ -1066,7 +1153,7 @@ export default function App() {
                       .catch((e) => showToast(String(e)))
                   }
                 >
-                  <Minus size={16} /> Minimizar Android TV
+                  <Minus size={16} /> Minimizar
                 </button>
                 <button
                   data-nav="true"
@@ -1077,7 +1164,7 @@ export default function App() {
                       .catch((e) => showToast(String(e)))
                   }
                 >
-                  <Volume2 size={16} /> Volumen Android 100%
+                  <Volume2 size={16} /> Subir Volumen al 100%
                 </button>
                 <button
                   data-nav="true"
@@ -1091,174 +1178,193 @@ export default function App() {
                       .catch((e) => showToast(String(e)))
                   }
                 >
-                  <Square size={16} /> Detener Android TV
+                  <Square size={16} /> Apagar Android TV
                 </button>
               </div>
 
-              <h3>Motor de Audio Digital (Cero Estática)</h3>
-              <p>
-                Audio Digital WASAPI captura el audio PCM limpio al 100% directamente desde Android
-                sin usar el driver ruidoso del emulador. Cambiar el motor aplica al reiniciar Android
-                TV.
-              </p>
-              <div className="btn-row" style={{ marginBottom: 10 }}>
-                {(
-                  [
-                    ["wasapi_digital", "Audio Digital WASAPI (Sin Estática)"],
-                    ["dsound", "DirectSound"],
-                    ["hda_legacy", "HDA Clásico"],
-                    ["winaudio", "WinAudio"],
-                  ] as const
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    data-nav="true"
-                    className={`tv-action-btn ${
-                      (data?.config.android_audio_mode || "wasapi_digital") === mode
-                        ? "primary"
-                        : ""
-                    }`}
-                    onClick={() => {
-                      invoke<string>("set_android_audio_settings", {
-                        audioMode: mode,
-                        audioLevel: 15,
-                      })
-                        .then((m) => {
-                          showToast(m);
-                          refreshData();
-                        })
-                        .catch((e) => showToast(String(e)));
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div className="btn-row" style={{ marginBottom: 12 }}>
-                {!androidStatus?.scrcpy_found && (
-                  <button
-                    data-nav="true"
-                    className="tv-action-btn primary"
-                    onClick={() => {
-                      showToast("Descargando puente Audio Digital WASAPI (scrcpy)...");
-                      invoke<string>("android_install_scrcpy")
-                        .then((m) => {
-                          showToast(m);
-                          refreshData();
-                        })
-                        .catch((e) => showToast(String(e)));
-                    }}
-                  >
-                    <Download size={16} /> Instalar Puente WASAPI (scrcpy)
-                  </button>
-                )}
-                {androidStatus?.scrcpy_found && androidStatus?.adb_connected && (
-                  <button
-                    data-nav="true"
-                    className="tv-action-btn"
-                    onClick={() =>
-                      invoke<string>("android_restart_audio_bridge")
-                        .then((m) => {
-                          showToast(m);
-                          refreshData();
-                        })
-                        .catch((e) => showToast(String(e)))
-                    }
-                  >
-                    <RefreshCw size={16} /> Reiniciar Puente Audio WASAPI
-                  </button>
-                )}
-              </div>
-
-              <h3>Rendimiento y Compatibilidad (GPU / RAM)</h3>
-              <div className="btn-row">
-                {(
-                  [
-                    ["host", "GPU: Host (Auto)"],
-                    ["angle_d3d11", "GPU: ANGLE Direct3D 11"],
-                  ] as const
-                ).map(([gpu, label]) => (
-                  <button
-                    key={gpu}
-                    data-nav="true"
-                    className={`tv-action-btn ${
-                      (data?.config.android_gpu_mode || "host") === gpu ? "primary" : ""
-                    }`}
-                    onClick={() =>
-                      invoke<string>("set_android_hw_settings", {
-                        gpuMode: gpu,
-                        ramMb: data?.config.android_ram_mb ?? 4096,
-                      })
-                        .then((m) => {
-                          showToast(m);
-                          refreshData();
-                        })
-                        .catch((e) => showToast(String(e)))
-                    }
-                  >
-                    <Cpu size={14} /> {label}
-                  </button>
-                ))}
-                {([2048, 4096, 6144] as const).map((ram) => (
-                  <button
-                    key={ram}
-                    data-nav="true"
-                    className={`tv-action-btn ${
-                      (data?.config.android_ram_mb ?? 4096) === ram ? "primary" : ""
-                    }`}
-                    onClick={() =>
-                      invoke<string>("set_android_hw_settings", {
-                        gpuMode: data?.config.android_gpu_mode || "host",
-                        ramMb: ram,
-                      })
-                        .then((m) => {
-                          showToast(m);
-                          refreshData();
-                        })
-                        .catch((e) => showToast(String(e)))
-                    }
-                  >
-                    RAM {ram / 1024} GB
-                  </button>
-                ))}
-              </div>
-
-              {(!androidStatus?.sdk_found || !androidStatus?.avd_exists) && (
+              {(!androidReady || !androidStatus?.scrcpy_found) && (
                 <div style={{ marginTop: 16 }}>
                   <p>
-                    ¿Usando WinTV en otro PC nuevo? Instala el motor Android TV + Play Store en 1
-                    clic:
+                    {!androidReady
+                      ? "¿Aún no tienes Android TV instalado en este PC? Prepara Google TV y Google Play Store en 1 clic:"
+                      : "Descarga el complemento de sonido digital limpio (sin ruido ni estática):"}
                   </p>
-                  <button
-                    data-nav="true"
-                    className="tv-action-btn primary"
-                    onClick={() =>
-                      invoke<string>("android_portable_setup")
-                        .then(showToast)
-                        .catch((e) => showToast(String(e)))
-                    }
-                  >
-                    <Download size={16} /> Instalar Motor Android TV Automáticamente
-                  </button>
+                  <div className="btn-row">
+                    {!androidReady && (
+                      <button
+                        data-nav="true"
+                        className="tv-action-btn primary"
+                        onClick={() =>
+                          invoke<string>("android_portable_setup")
+                            .then(showToast)
+                            .catch((e) => showToast(String(e)))
+                        }
+                      >
+                        <Download size={16} /> Instalar Android TV Automáticamente
+                      </button>
+                    )}
+                    {!androidStatus?.scrcpy_found && (
+                      <button
+                        data-nav="true"
+                        className="tv-action-btn primary"
+                        onClick={() => {
+                          showToast("Descargando módulo de sonido digital HD...");
+                          invoke<string>("android_install_scrcpy")
+                            .then((m) => {
+                              showToast(m);
+                              refreshData();
+                            })
+                            .catch((e) => showToast(String(e)));
+                        }}
+                      >
+                        <Download size={16} /> Instalar Sonido Digital HD
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ marginTop: 16 }}>
+                <button
+                  data-nav="true"
+                  className="tv-action-btn"
+                  onClick={() => setShowAdvancedAndroid((v) => !v)}
+                >
+                  <Sliders size={15} />{" "}
+                  {showAdvancedAndroid
+                    ? "Ocultar opciones avanzadas (audio y rendimiento)"
+                    : "Opciones avanzadas (audio y rendimiento)"}
+                </button>
+              </div>
+
+              {showAdvancedAndroid && (
+                <div style={{ marginTop: 12 }}>
+                  <h3>Motor de Audio (por defecto: Digital HD sin estática)</h3>
+                  <p>
+                    Usa Audio Digital WASAPI para sonido perfecto. Solo cambia el modo si experimentas
+                    incompatibilidad con tu tarjeta de sonido; aplica al reiniciar Android TV.
+                  </p>
+                  <div className="btn-row" style={{ marginBottom: 10 }}>
+                    {(
+                      [
+                        ["wasapi_digital", "Audio Digital WASAPI (Recomendado)"],
+                        ["dsound", "DirectSound"],
+                        ["hda_legacy", "HDA Clásico"],
+                        ["winaudio", "WinAudio"],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        data-nav="true"
+                        className={`tv-action-btn ${
+                          (data?.config.android_audio_mode || "wasapi_digital") === mode
+                            ? "primary"
+                            : ""
+                        }`}
+                        onClick={() => {
+                          invoke<string>("set_android_audio_settings", {
+                            audioMode: mode,
+                            audioLevel: 15,
+                          })
+                            .then((m) => {
+                              showToast(m);
+                              refreshData();
+                            })
+                            .catch((e) => showToast(String(e)));
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    {androidStatus?.scrcpy_found && androidStatus?.adb_connected && (
+                      <button
+                        data-nav="true"
+                        className="tv-action-btn"
+                        onClick={() =>
+                          invoke<string>("android_restart_audio_bridge")
+                            .then((m) => {
+                              showToast(m);
+                              refreshData();
+                            })
+                            .catch((e) => showToast(String(e)))
+                        }
+                      >
+                        <RefreshCw size={15} /> Reconectar Sonido HD
+                      </button>
+                    )}
+                  </div>
+
+                  <h3>Aceleración gráfica (GPU) y Memoria (RAM)</h3>
+                  <div className="btn-row">
+                    {(
+                      [
+                        ["host", "GPU: Automática (Recomendado)"],
+                        ["angle_d3d11", "GPU: Direct3D 11 (Compatibilidad)"],
+                      ] as const
+                    ).map(([gpu, label]) => (
+                      <button
+                        key={gpu}
+                        data-nav="true"
+                        className={`tv-action-btn ${
+                          (data?.config.android_gpu_mode || "host") === gpu ? "primary" : ""
+                        }`}
+                        onClick={() =>
+                          invoke<string>("set_android_hw_settings", {
+                            gpuMode: gpu,
+                            ramMb: data?.config.android_ram_mb ?? 4096,
+                          })
+                            .then((m) => {
+                              showToast(m);
+                              refreshData();
+                            })
+                            .catch((e) => showToast(String(e)))
+                        }
+                      >
+                        <Cpu size={14} /> {label}
+                      </button>
+                    ))}
+                    {([2048, 4096, 6144] as const).map((ram) => (
+                      <button
+                        key={ram}
+                        data-nav="true"
+                        className={`tv-action-btn ${
+                          (data?.config.android_ram_mb ?? 4096) === ram ? "primary" : ""
+                        }`}
+                        onClick={() =>
+                          invoke<string>("set_android_hw_settings", {
+                            gpuMode: data?.config.android_gpu_mode || "host",
+                            ramMb: ram,
+                          })
+                            .then((m) => {
+                              showToast(m);
+                              refreshData();
+                            })
+                            .catch((e) => showToast(String(e)))
+                        }
+                      >
+                        Memoria {ram / 1024} GB
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
 
             <div className="panel">
-              <h2>Instalar archivo .APK en Android TV</h2>
+              <h2>Instalar app externa (.apk)</h2>
               <p>
-                Además de la Google Play Store, puedes instalar cualquier APK directamente escribiendo
-                su ruta en este PC.
+                Además de descargar desde Google Play Store, puedes instalar cualquier aplicación Android
+                escribiendo la ruta del archivo <code>.apk</code> en tu computador.
               </p>
               <input
                 data-nav="true"
                 className="tv-input"
-                placeholder="Ej: C:\Users\TuUsuario\Downloads\app.apk"
+                placeholder="Ej: C:\Users\TuUsuario\Downloads\aplicacion.apk"
                 value={apkPath}
                 onChange={(e) => setApkPath(e.target.value)}
               />
               <button data-nav="true" className="tv-action-btn primary" onClick={handleInstallApk}>
-                <Download size={16} /> Instalar APK vía ADB
+                <Download size={16} /> Instalar aplicación en Android TV
               </button>
             </div>
           </div>
@@ -1267,23 +1373,37 @@ export default function App() {
         {tab === "settings" && (
           <div className="panel-grid">
             <div className="panel">
-              <h2>Sistema, Pantalla y Mando (WinTV v{data?.version || "2.0.0"})</h2>
-              <p>
-                Mando detectado: <strong>{gamepadLabel}</strong>.
-                <br />
-                <strong>Atajos:</strong> □/X = Favorito · L1/R1 = Pestañas · L2/R2 = Volumen PC ·{" "}
-                <strong>Botón PS / Back+Start</strong> = Volver a WinTV · <strong>Options</strong> =
-                F11.
-              </p>
+              <h2>Sistema, Mando y Pantalla (WinTV v{data?.version || "2.1.0"})</h2>
 
-              <h3>Preferencias de arranque y streaming</h3>
+              <h3>Diagnóstico rápido de tu equipo</h3>
+              <div className="btn-row" style={{ marginBottom: 14 }}>
+                <span className="status-pill ok">WinTV: Listo</span>
+                <span className="status-pill ok">
+                  Wi-Fi Celular: {data?.pairing.ip || "Listo"}
+                </span>
+                <span className={`status-pill ${androidReady ? "ok" : "warn"}`}>
+                  Android TV: {androidReady ? "Instalado" : "Pendiente"}
+                </span>
+                <span className={`status-pill ${androidStatus?.scrcpy_found ? "ok" : "warn"}`}>
+                  Sonido Digital HD: {androidStatus?.scrcpy_found ? "Listo" : "Pendiente"}
+                </span>
+                <span className={`status-pill ${(data?.gamepad_count ?? 0) > 0 ? "ok" : ""}`}>
+                  Mando: {gamepadLabel}
+                </span>
+              </div>
+
+              <h3>Comodidad al encender y ver contenido</h3>
+              <p>
+                Elige si WinTV se abre automáticamente con Windows, si arranca a pantalla completa y si
+                prefieres reproducir servicios con DRM en calidad máxima HD/4K mediante Microsoft Edge.
+              </p>
               <div className="btn-row" style={{ marginBottom: 12 }}>
                 <button
                   data-nav="true"
                   className={`tv-action-btn ${data?.autostart ? "primary" : ""}`}
                   onClick={() => handleSaveSystemSettings({ autostart: !data?.autostart })}
                 >
-                  Iniciar con Windows: {data?.autostart ? "Sí" : "No"}
+                  Iniciar al encender el PC: {data?.autostart ? "Sí" : "No"}
                 </button>
                 <button
                   data-nav="true"
@@ -1296,7 +1416,7 @@ export default function App() {
                     })
                   }
                 >
-                  Pantalla completa al abrir: {data?.config.fullscreen_on_start ? "Sí" : "No"}
+                  Abrir en pantalla completa: {data?.config.fullscreen_on_start ? "Sí" : "No"}
                 </button>
                 <button
                   data-nav="true"
@@ -1309,17 +1429,18 @@ export default function App() {
                     })
                   }
                 >
-                  DRM 1080p/4K en Edge: {data?.config.streaming_drm_external ? "Sí" : "No"}
+                  Video HD/4K (Netflix/Prime/Disney+):{" "}
+                  {data?.config.streaming_drm_external ? "Sí" : "No"}
                 </button>
               </div>
 
-              <h3>Velocidad del Air-Mouse con joystick</h3>
+              <h3>Velocidad del ratón usando el mando</h3>
               <div className="btn-row" style={{ marginBottom: 14 }}>
                 {(
                   [
-                    [10, "Suave (10)"],
-                    [14, "Normal (14)"],
-                    [22, "Rápido (22)"],
+                    [10, "Suave"],
+                    [14, "Normal (Recomendado)"],
+                    [22, "Rápido"],
                   ] as const
                 ).map(([spd, lbl]) => (
                   <button
@@ -1335,14 +1456,14 @@ export default function App() {
                 ))}
               </div>
 
-              <h3>Ventana y energía</h3>
+              <h3>Ventana y energía del PC</h3>
               <div className="btn-row">
                 <button
                   data-nav="true"
                   className="tv-action-btn"
                   onClick={() => invoke("toggle_fullscreen")}
                 >
-                  <Maximize2 size={16} /> Ventana / Fullscreen (F11)
+                  <Maximize2 size={16} /> Ventana / Pantalla Completa (F11)
                 </button>
                 <button
                   data-nav="true"
@@ -1353,7 +1474,7 @@ export default function App() {
                       .catch((e) => showToast(String(e)))
                   }
                 >
-                  <Monitor size={16} /> Mover WinTV a otra pantalla
+                  <Monitor size={16} /> Mover a otra pantalla
                 </button>
                 <button
                   data-nav="true"
@@ -1361,7 +1482,7 @@ export default function App() {
                   onClick={() => invoke("toggle_air_mouse")}
                 >
                   <MousePointer2 size={16} />{" "}
-                  {data?.air_mouse ? "Desactivar Air-Mouse" : "Activar Air-Mouse"}
+                  {data?.air_mouse ? "Desactivar ratón con mando" : "Activar ratón con mando"}
                 </button>
                 <button
                   data-nav="true"
@@ -1382,7 +1503,7 @@ export default function App() {
                   className="tv-action-btn danger"
                   onClick={() => invoke("power_action", { action: "exit" })}
                 >
-                  <Power size={16} /> Salir de WinTV
+                  <Power size={16} /> Cerrar WinTV
                 </button>
               </div>
             </div>
@@ -1393,10 +1514,11 @@ export default function App() {
                   <QRCodeSVG value={data.pairing.url} size={184} />
                 </div>
                 <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-                  <h2>Control Celular &amp; Red LAN</h2>
+                  <h2>Conectar tu celular por Wi-Fi</h2>
                   <p>
-                    Conecta tu teléfono al mismo Wi-Fi, abre <strong>WinTV-Remote.apk</strong> (v
-                    {data.version}) y escanea el QR o escribe:
+                    1. Conecta el PC y tu teléfono a la misma red Wi-Fi.
+                    <br />
+                    2. Abre <strong>WinTV-Remote</strong> en tu Android y escanea este QR o escribe:
                   </p>
                   <div
                     style={{
@@ -1410,7 +1532,7 @@ export default function App() {
                   </div>
                   {data.pairing.all_ips.length > 1 && (
                     <p style={{ fontSize: 12, marginBottom: 8 }}>
-                      Otras IPs locales:{" "}
+                      Direcciones alternativas:{" "}
                       {data.pairing.all_ips
                         .slice(1)
                         .map((ip) => `${ip}:${data.pairing.port}`)
@@ -1418,34 +1540,35 @@ export default function App() {
                     </p>
                   )}
                   <p>
-                    Web sin APK: <code>{data.pairing.url}</code>
+                    Sin instalar app, abre en el navegador de tu teléfono:{" "}
+                    <code>{data.pairing.url}</code>
                   </p>
                   <span className="status-pill ok">
-                    Dispositivos conectados: {data.pairing.clients_connected}
+                    Celulares conectados ahora: {data.pairing.clients_connected}
                   </span>
                 </div>
               </div>
             )}
 
             <div className="panel">
-              <h2>Agregar Juego o Programa (.EXE)</h2>
-              <p>Añade emuladores, juegos fuera de tiendas o programas de Windows.</p>
+              <h2>Añadir Juego o Programa de Windows</h2>
+              <p>Agrega cualquier emulador, juego portátil o programa que quieras abrir desde el TV.</p>
               <input
                 data-nav="true"
                 className="tv-input"
-                placeholder="Nombre (ej. RetroArch, Minecraft, Chrome)"
+                placeholder="Nombre visible (ej. RetroArch, Minecraft, Navegador)"
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
               />
               <input
                 data-nav="true"
                 className="tv-input"
-                placeholder="Ruta al .exe o URL (ej. C:\Juegos\game.exe)"
+                placeholder="Ruta al archivo .exe (ej. C:\Juegos\juego.exe)"
                 value={customPath}
                 onChange={(e) => setCustomPath(e.target.value)}
               />
               <button data-nav="true" className="tv-action-btn primary" onClick={handleAddCustom}>
-                <Plus size={16} /> Guardar en WinTV
+                <Plus size={16} /> Guardar acceso en WinTV
               </button>
 
               {(data?.config.custom_apps.length ?? 0) > 0 && (
