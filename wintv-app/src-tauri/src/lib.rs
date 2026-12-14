@@ -1,0 +1,428 @@
+mod android_tv;
+mod config;
+mod games;
+mod input_win;
+mod remote_server;
+mod streaming;
+
+use android_tv::{AndroidApp, AndroidStatus};
+use config::{CustomApp, WinTvConfig};
+use games::PcGame;
+use input_win::InputState;
+use qrcode::render::svg;
+use qrcode::QrCode;
+use remote_server::{detect_lan_ip, spawn_remote_server, AppState};
+use serde::Serialize;
+use std::sync::{atomic::AtomicU32, atomic::Ordering, Arc, Mutex};
+use tauri::{AppHandle, Emitter, State};
+
+#[derive(Serialize)]
+struct RemotePairingInfo {
+    ip: String,
+    port: u16,
+    url: String,
+    qr_svg: String,
+    clients_connected: u32,
+}
+
+#[derive(Serialize)]
+struct DashboardData {
+    version: String,
+    config: WinTvConfig,
+    games: Vec<PcGame>,
+    android_status: AndroidStatus,
+    android_apps: Vec<AndroidApp>,
+    pairing: RemotePairingInfo,
+    gamepad_count: u32,
+    gamepad_name: Option<String>,
+    gamepad_kind: String,
+    air_mouse: bool,
+}
+
+struct ManagedState {
+    config: Arc<Mutex<WinTvConfig>>,
+    input: InputState,
+    remote_clients: Arc<AtomicU32>,
+    lan_ip: String,
+}
+
+pub fn launch_item_internal(
+    app: &AppHandle,
+    config_arc: &Arc<Mutex<WinTvConfig>>,
+    kind: &str,
+    id: &str,
+) -> Result<String, String> {
+    let cfg = config_arc.lock().unwrap().clone();
+    match kind {
+        "streaming" => {
+            let item = cfg
+                .streaming_apps
+                .iter()
+                .find(|s| s.id == id)
+                .ok_or("Aplicación de streaming no encontrada")?;
+            if let Some(ref exe) = item.local_exe {
+                if std::path::Path::new(exe).exists() {
+                    games::launch_target(exe, None)?;
+                    input_win::minimize_wintv(app);
+                    return Ok(format!("Abriendo {} (nativo)", item.name));
+                }
+            }
+            streaming::open_tv_webview(app, &item.id, &item.name, &item.url, item.use_tv_ua)?;
+            Ok(format!("Abriendo {} en modo TV", item.name))
+        }
+        "game" => {
+            let all = games::collect_all_games(&cfg.custom_apps);
+            let game = all
+                .iter()
+                .find(|g| g.id == id)
+                .ok_or("Juego no encontrado")?;
+            games::launch_target(&game.launch_target, game.args.as_deref())?;
+            input_win::minimize_wintv(app);
+            Ok(format!("Iniciando {}", game.name))
+        }
+        "android" => android_tv::launch_app(
+            cfg.android_sdk_override.as_deref(),
+            &cfg.avd_name,
+            &cfg.android_audio_mode,
+            cfg.android_audio_level,
+            id,
+        ),
+        "play_store" => android_tv::launch_app(
+            cfg.android_sdk_override.as_deref(),
+            &cfg.avd_name,
+            &cfg.android_audio_mode,
+            cfg.android_audio_level,
+            "com.android.vending",
+        ),
+        "android_tv" => android_tv::start_emulator(
+            cfg.android_sdk_override.as_deref(),
+            &cfg.avd_name,
+            &cfg.android_audio_mode,
+            cfg.android_audio_level,
+        ),
+        "android_home" => android_tv::open_android_home(cfg.android_sdk_override.as_deref()),
+        _ => Err(format!("Tipo de lanzamiento desconocido: {}", kind)),
+    }
+}
+
+fn build_pairing_info(st: &ManagedState) -> RemotePairingInfo {
+    let port = st.config.lock().unwrap().remote_port;
+    let url = format!("http://{}:{}", st.lan_ip, port);
+    let qr_svg = QrCode::new(url.as_bytes())
+        .map(|code| {
+            code.render::<svg::Color>()
+                .min_dimensions(220, 220)
+                .dark_color(svg::Color("#0f172a"))
+                .light_color(svg::Color("#ffffff"))
+                .build()
+        })
+        .unwrap_or_default();
+
+    RemotePairingInfo {
+        ip: st.lan_ip.clone(),
+        port,
+        url,
+        qr_svg,
+        clients_connected: st.remote_clients.load(Ordering::Relaxed),
+    }
+}
+
+#[tauri::command]
+fn get_dashboard_data(state: State<ManagedState>) -> DashboardData {
+    let cfg = state.config.lock().unwrap().clone();
+    let games_list = games::collect_all_games(&cfg.custom_apps);
+    let android_status = android_tv::get_status(cfg.android_sdk_override.as_deref(), &cfg.avd_name);
+    let android_apps = android_tv::list_apps(cfg.android_sdk_override.as_deref()).unwrap_or_default();
+    let pairing = build_pairing_info(&state);
+    let gp = state.input.info();
+
+    DashboardData {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        config: cfg,
+        games: games_list,
+        android_status,
+        android_apps,
+        pairing,
+        gamepad_count: gp.count,
+        gamepad_name: gp.name,
+        gamepad_kind: gp.kind,
+        air_mouse: state.input.air_mouse.load(Ordering::Relaxed),
+    }
+}
+
+#[tauri::command]
+async fn launch_item(
+    app: AppHandle,
+    state: State<'_, ManagedState>,
+    kind: String,
+    id: String,
+) -> Result<String, String> {
+    if kind == "streaming" {
+        let cfg = state.config.lock().unwrap().clone();
+        let item = cfg
+            .streaming_apps
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or("Aplicación de streaming no encontrada")?;
+        if let Some(ref exe) = item.local_exe {
+            if std::path::Path::new(exe).exists() {
+                games::launch_target(exe, None)?;
+                input_win::minimize_wintv(&app);
+                return Ok(format!("Abriendo {} (nativo)", item.name));
+            }
+        }
+        streaming::open_tv_webview(&app, &item.id, &item.name, &item.url, item.use_tv_ua)?;
+        return Ok(format!("Abriendo {} en modo TV", item.name));
+    }
+
+    let cfg_arc = state.config.clone();
+    let app_clone = app.clone();
+    tokio::task::spawn_blocking(move || launch_item_internal(&app_clone, &cfg_arc, &kind, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn close_streaming(app: AppHandle) {
+    input_win::bring_wintv_to_front(&app);
+}
+
+#[tauri::command]
+fn add_custom_app(
+    state: State<ManagedState>,
+    name: String,
+    path: String,
+    args: Option<String>,
+) -> Result<Vec<PcGame>, String> {
+    let mut cfg = state.config.lock().unwrap();
+    let id = format!(
+        "custom-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    cfg.custom_apps.push(CustomApp {
+        id,
+        name,
+        path,
+        args,
+        category: "custom".into(),
+        accent: Some("#0ea5e9".into()),
+    });
+    config::save_config(&cfg)?;
+    Ok(games::collect_all_games(&cfg.custom_apps))
+}
+
+#[tauri::command]
+fn remove_custom_app(state: State<ManagedState>, id: String) -> Result<Vec<PcGame>, String> {
+    let mut cfg = state.config.lock().unwrap();
+    cfg.custom_apps.retain(|c| c.id != id);
+    config::save_config(&cfg)?;
+    Ok(games::collect_all_games(&cfg.custom_apps))
+}
+
+#[tauri::command]
+fn toggle_air_mouse(app: AppHandle, state: State<ManagedState>) -> bool {
+    let next = !state.input.air_mouse.load(Ordering::Relaxed);
+    state.input.air_mouse.store(next, Ordering::Relaxed);
+    let _ = app.emit("air-mouse-status", next);
+    next
+}
+
+#[tauri::command]
+fn toggle_fullscreen(app: AppHandle) -> Result<bool, String> {
+    input_win::toggle_window_fullscreen(&app, "main")
+}
+
+#[tauri::command]
+fn move_wintv_next_monitor(app: AppHandle) -> Result<String, String> {
+    input_win::move_wintv_next_monitor(&app)
+}
+
+#[tauri::command]
+fn android_get_status(state: State<ManagedState>) -> AndroidStatus {
+    let cfg = state.config.lock().unwrap();
+    android_tv::get_status(cfg.android_sdk_override.as_deref(), &cfg.avd_name)
+}
+
+#[tauri::command]
+fn android_start(state: State<ManagedState>) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap();
+    android_tv::start_emulator(
+        cfg.android_sdk_override.as_deref(),
+        &cfg.avd_name,
+        &cfg.android_audio_mode,
+        cfg.android_audio_level,
+    )
+}
+
+#[tauri::command]
+fn android_stop(state: State<ManagedState>) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap();
+    android_tv::stop_emulator(cfg.android_sdk_override.as_deref())
+}
+
+#[tauri::command]
+fn android_toggle_fullscreen() -> Result<bool, String> {
+    android_tv::toggle_emulator_fullscreen()
+}
+
+#[tauri::command]
+fn android_minimize() -> Result<String, String> {
+    android_tv::minimize_emulator()
+}
+
+#[tauri::command]
+fn android_move_next_monitor() -> Result<String, String> {
+    android_tv::move_emulator_to_next_monitor()
+}
+
+#[tauri::command]
+fn android_home(state: State<ManagedState>) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap();
+    android_tv::open_android_home(cfg.android_sdk_override.as_deref())
+}
+
+#[tauri::command]
+fn android_boost_audio(state: State<ManagedState>) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap();
+    android_tv::calibrate_android_audio(cfg.android_sdk_override.as_deref(), cfg.android_audio_level)
+}
+
+#[tauri::command]
+fn set_android_audio_settings(
+    state: State<ManagedState>,
+    audio_mode: String,
+    audio_level: u8,
+) -> Result<String, String> {
+    let (sdk_ov, avd_name, mode, level) = {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.android_audio_mode = match audio_mode.as_str() {
+            "wasapi_digital" | "dsound" | "hda_legacy" | "winaudio" | "clean_48k" => audio_mode,
+            _ => "wasapi_digital".to_string(),
+        };
+        cfg.android_audio_level = audio_level.clamp(1, 15);
+        config::save_config(&cfg)?;
+        (
+            cfg.android_sdk_override.clone(),
+            cfg.avd_name.clone(),
+            cfg.android_audio_mode.clone(),
+            cfg.android_audio_level,
+        )
+    };
+
+    let st = android_tv::get_status(sdk_ov.as_deref(), &avd_name);
+    if st.adb_connected {
+        let res = android_tv::calibrate_android_audio(sdk_ov.as_deref(), level)?;
+        if mode == "wasapi_digital" && !st.audio_bridge_active && st.scrcpy_found {
+            return Ok(format!(
+                "{} Reinicia Android TV para activar Audio Digital WASAPI.",
+                res
+            ));
+        }
+        return Ok(res);
+    }
+    Ok(format!(
+        "Audio guardado ({}, nivel {}/15). Se aplicará al iniciar Android TV.",
+        mode, level
+    ))
+}
+
+#[tauri::command]
+fn android_install_scrcpy() -> Result<String, String> {
+    android_tv::install_scrcpy_portable()
+}
+
+#[tauri::command]
+fn android_restart_audio_bridge(state: State<ManagedState>) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap();
+    android_tv::start_scrcpy_audio(cfg.android_sdk_override.as_deref())
+}
+
+#[tauri::command]
+fn android_install_apk(state: State<ManagedState>, apk_path: String) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap();
+    android_tv::install_apk(cfg.android_sdk_override.as_deref(), &apk_path)
+}
+
+#[tauri::command]
+fn android_portable_setup(state: State<ManagedState>) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap();
+    android_tv::launch_portable_setup(&cfg.avd_name)
+}
+
+#[tauri::command]
+fn power_action(app: AppHandle, action: String) {
+    match action.as_str() {
+        "minimize" => input_win::minimize_wintv(&app),
+        "sleep" => {
+            let _ = std::process::Command::new("rundll32.exe")
+                .args(["powrprof.dll,SetSuspendState", "0,1,0"])
+                .spawn();
+        }
+        "exit" => app.exit(0),
+        _ => {}
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let cfg = Arc::new(Mutex::new(config::load_config()));
+    let input = InputState::new();
+    let remote_clients = Arc::new(AtomicU32::new(0));
+    let lan_ip = detect_lan_ip();
+
+    let managed = ManagedState {
+        config: cfg.clone(),
+        input: input.clone(),
+        remote_clients: remote_clients.clone(),
+        lan_ip: lan_ip.clone(),
+    };
+
+    tauri::Builder::default()
+        .manage(managed)
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            input_win::start_gamepad_loop(handle.clone(), input.clone(), cfg.clone());
+            spawn_remote_server(AppState {
+                app: handle.clone(),
+                config: cfg.clone(),
+                input: input.clone(),
+                remote_clients: remote_clients.clone(),
+                lan_ip: lan_ip.clone(),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_dashboard_data,
+            launch_item,
+            close_streaming,
+            add_custom_app,
+            remove_custom_app,
+            toggle_air_mouse,
+            toggle_fullscreen,
+            move_wintv_next_monitor,
+            android_get_status,
+            android_start,
+            android_stop,
+            android_toggle_fullscreen,
+            android_minimize,
+            android_move_next_monitor,
+            android_home,
+            android_boost_audio,
+            set_android_audio_settings,
+            android_install_scrcpy,
+            android_restart_audio_bridge,
+            android_install_apk,
+            android_portable_setup,
+            power_action,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building WinTV")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                android_tv::stop_scrcpy_audio();
+            }
+        });
+}

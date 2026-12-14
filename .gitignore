@@ -1,0 +1,40 @@
+# Dependencies & Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build outputs (frontend & Rust)
+dist/
+wintv-app/dist/
+wintv-remote/dist/
+wintv-app/src-tauri/target/
+
+# Android / Capacitor generated & local SDK paths
+wintv-remote/android/.gradle/
+wintv-remote/android/build/
+wintv-remote/android/app/build/
+wintv-remote/android/capacitor-cordova-android-plugins/build/
+wintv-remote/android/local.properties
+wintv-remote/android/app/src/main/assets/public/
+wintv-remote/android/app/src/main/assets/capacitor.config.json
+*.iml
+
+# Secrets, signing keys & environment files
+*.jks
+*.keystore
+*.pem
+*.p12
+*.key
+.env
+.env.*
+!.env.example
+
+# OS, logs & editors
+*.log
+*.tmp
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/

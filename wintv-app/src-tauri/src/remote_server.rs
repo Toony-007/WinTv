@@ -1,0 +1,496 @@
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        State,
+    },
+    response::{Html, IntoResponse},
+    routing::get,
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    Arc, Mutex,
+};
+use tauri::{AppHandle, Emitter};
+use tower_http::cors::CorsLayer;
+
+use crate::android_tv::{self, AndroidApp};
+use crate::config::{StreamingApp, WinTvConfig};
+use crate::games::{self, PcGame};
+use crate::input_win::{self, InputState};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub app: AppHandle,
+    pub config: Arc<Mutex<WinTvConfig>>,
+    pub input: InputState,
+    pub remote_clients: Arc<AtomicU32>,
+    pub lan_ip: String,
+}
+
+#[derive(Serialize)]
+struct InfoResponse {
+    name: String,
+    version: String,
+    host: String,
+    ip: String,
+    port: u16,
+    android_running: bool,
+    android_fullscreen: bool,
+    active_target: String,
+    gamepad_count: u32,
+    gamepad_name: Option<String>,
+    gamepad_kind: String,
+    air_mouse: bool,
+    clients_connected: u32,
+}
+
+#[derive(Serialize)]
+struct CatalogResponse {
+    streaming: Vec<StreamingApp>,
+    games: Vec<PcGame>,
+    android: Vec<AndroidApp>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum RemoteCmd {
+    Dpad {
+        action: String,
+        #[serde(default)]
+        target: Option<String>,
+    },
+    Text {
+        value: String,
+        #[serde(default)]
+        target: Option<String>,
+    },
+    MouseMove {
+        dx: f32,
+        dy: f32,
+    },
+    MouseClick {
+        button: String,
+    },
+    Scroll {
+        dy: f32,
+    },
+    Media {
+        action: String,
+        #[serde(default)]
+        target: Option<String>,
+    },
+    Launch {
+        kind: String,
+        id: String,
+    },
+    Window {
+        action: String,
+        #[serde(default)]
+        target: Option<String>,
+    },
+    BoostAndroidAudio,
+    ToggleAirMouse,
+    Power {
+        action: String,
+    },
+    Ping,
+}
+
+pub fn detect_lan_ip() -> String {
+    local_ip_address::local_ip()
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|_| "127.0.0.1".to_string())
+}
+
+pub fn spawn_remote_server(state: AppState) {
+    let port = {
+        let cfg = state.config.lock().unwrap();
+        cfg.remote_port
+    };
+
+    tauri::async_runtime::spawn(async move {
+        let router = Router::new()
+            .route("/", get(serve_web_remote))
+            .route("/api/info", get(get_info))
+            .route("/api/catalog", get(get_catalog))
+            .route("/ws", get(ws_handler))
+            .layer(CorsLayer::permissive())
+            .with_state(state);
+
+        let addr = format!("0.0.0.0:{}", port);
+        match tokio::net::TcpListener::bind(&addr).await {
+            Ok(listener) => {
+                let _ = axum::serve(listener, router).await;
+            }
+            Err(e) => {
+                eprintln!("WinTV remote server failed to bind {}: {}", addr, e);
+            }
+        }
+    });
+}
+
+async fn serve_web_remote() -> Html<&'static str> {
+    Html(WEB_REMOTE_HTML)
+}
+
+async fn get_info(State(st): State<AppState>) -> Json<InfoResponse> {
+    let (port, sdk_ov, avd_name) = {
+        let cfg = st.config.lock().unwrap();
+        (
+            cfg.remote_port,
+            cfg.android_sdk_override.clone(),
+            cfg.avd_name.clone(),
+        )
+    };
+    let android_st = android_tv::get_status(sdk_ov.as_deref(), &avd_name);
+    let gp = st.input.info();
+    let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows-PC".into());
+    let active_target = if android_tv::is_emulator_foreground() {
+        "android"
+    } else if input_win::is_wintv_focused(&st.app) {
+        "wintv"
+    } else {
+        "other"
+    };
+
+    Json(InfoResponse {
+        name: "WinTV".into(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        host,
+        ip: st.lan_ip.clone(),
+        port,
+        android_running: android_st.running,
+        android_fullscreen: android_st.fullscreen,
+        active_target: active_target.into(),
+        gamepad_count: gp.count,
+        gamepad_name: gp.name,
+        gamepad_kind: gp.kind,
+        air_mouse: st.input.air_mouse.load(Ordering::Relaxed),
+        clients_connected: st.remote_clients.load(Ordering::Relaxed),
+    })
+}
+
+async fn get_catalog(State(st): State<AppState>) -> Json<CatalogResponse> {
+    let (streaming, custom, sdk_ov) = {
+        let cfg = st.config.lock().unwrap();
+        (
+            cfg.streaming_apps.clone(),
+            cfg.custom_apps.clone(),
+            cfg.android_sdk_override.clone(),
+        )
+    };
+    let games_list = games::collect_all_games(&custom);
+    let android_list = android_tv::list_apps(sdk_ov.as_deref()).unwrap_or_default();
+    Json(CatalogResponse {
+        streaming,
+        games: games_list,
+        android: android_list,
+    })
+}
+
+async fn ws_handler(ws: WebSocketUpgrade, State(st): State<AppState>) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_socket(socket, st))
+}
+
+async fn handle_socket(mut socket: WebSocket, st: AppState) {
+    let c = st.remote_clients.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = st.app.emit("remote-clients", c);
+
+    while let Some(Ok(msg)) = socket.recv().await {
+        if let Message::Text(txt) = msg {
+            if let Ok(cmd) = serde_json::from_str::<RemoteCmd>(&txt) {
+                let is_ping = matches!(cmd, RemoteCmd::Ping);
+                dispatch_cmd(&st, cmd);
+                if is_ping {
+                    let _ = socket.send(Message::Text("{\"type\":\"pong\"}".into())).await;
+                }
+            }
+        }
+    }
+
+    let c = st.remote_clients.fetch_sub(1, Ordering::Relaxed).saturating_sub(1);
+    let _ = st.app.emit("remote-clients", c);
+}
+
+fn route_is_android(_st: &AppState, target: Option<&str>) -> bool {
+    match target {
+        Some("android") => true,
+        Some("wintv") => false,
+        _ => android_tv::is_emulator_foreground(),
+    }
+}
+
+fn dispatch_cmd(st: &AppState, cmd: RemoteCmd) {
+    let sdk_ov = {
+        let cfg = st.config.lock().unwrap();
+        cfg.android_sdk_override.clone()
+    };
+
+    match cmd {
+        RemoteCmd::Ping => {}
+        RemoteCmd::Dpad { action, target } => {
+            if action == "home" {
+                input_win::bring_wintv_to_front(&st.app);
+                let _ = st.app.emit("remote-nav", "home");
+                return;
+            }
+            if action == "android_home" {
+                let sdk = sdk_ov.clone();
+                std::thread::spawn(move || {
+                    let _ = android_tv::open_android_home(sdk.as_deref());
+                });
+                return;
+            }
+            if route_is_android(st, target.as_deref()) {
+                let sdk = sdk_ov.clone();
+                std::thread::spawn(move || {
+                    android_tv::send_key(sdk.as_deref(), &action);
+                });
+            } else if input_win::is_wintv_focused(&st.app) {
+                let _ = st.app.emit("remote-nav", action);
+            } else {
+                input_win::send_key_action(&action);
+            }
+        }
+        RemoteCmd::Text { value, target } => {
+            if route_is_android(st, target.as_deref()) {
+                let sdk = sdk_ov.clone();
+                std::thread::spawn(move || {
+                    android_tv::send_text(sdk.as_deref(), &value);
+                });
+            } else if input_win::is_wintv_focused(&st.app) {
+                let _ = st.app.emit("remote-text", value);
+            } else {
+                input_win::send_unicode_text(&value);
+            }
+        }
+        RemoteCmd::MouseMove { dx, dy } => {
+            input_win::move_mouse_rel(dx.round() as i32, dy.round() as i32);
+        }
+        RemoteCmd::MouseClick { button } => {
+            input_win::mouse_click(&button);
+        }
+        RemoteCmd::Scroll { dy } => {
+            input_win::mouse_scroll((dy * 3.0).round() as i32);
+        }
+        RemoteCmd::Media { action, target } => {
+            // Volume controls always adjust Windows output; playback/subtitles route to Android TV when active
+            if matches!(action.as_str(), "vol_up" | "vol_down" | "mute") {
+                input_win::send_key_action(&action);
+            } else if route_is_android(st, target.as_deref())
+                || matches!(action.as_str(), "captions" | "rewind" | "fast_forward" | "search" | "recents")
+            {
+                let sdk = sdk_ov.clone();
+                std::thread::spawn(move || {
+                    android_tv::send_key(sdk.as_deref(), &action);
+                });
+            } else {
+                input_win::send_key_action(&action);
+            }
+        }
+        RemoteCmd::Window { action, target } => {
+            let use_android = match target.as_deref() {
+                Some("android") => true,
+                Some("wintv") => false,
+                _ => android_tv::is_emulator_foreground(),
+            };
+            match action.as_str() {
+                "toggle_f11" => {
+                    if use_android {
+                        let _ = android_tv::toggle_emulator_fullscreen();
+                    } else if let Some(tv_label) = input_win::is_tv_child_foreground(&st.app) {
+                        let _ = input_win::toggle_window_fullscreen(&st.app, &tv_label);
+                    } else {
+                        let _ = input_win::toggle_window_fullscreen(&st.app, "main");
+                    }
+                }
+                "minimize" => {
+                    if use_android {
+                        let _ = android_tv::minimize_emulator();
+                    } else {
+                        input_win::minimize_wintv(&st.app);
+                    }
+                }
+                "next_monitor" => {
+                    if use_android {
+                        let _ = android_tv::move_emulator_to_next_monitor();
+                    } else {
+                        let _ = input_win::move_wintv_next_monitor(&st.app);
+                    }
+                }
+                _ => {}
+            }
+        }
+        RemoteCmd::BoostAndroidAudio => {
+            let (sdk, level) = {
+                let cfg = st.config.lock().unwrap();
+                (cfg.android_sdk_override.clone(), cfg.android_audio_level)
+            };
+            std::thread::spawn(move || {
+                let _ = android_tv::calibrate_android_audio(sdk.as_deref(), level);
+            });
+        }
+        RemoteCmd::ToggleAirMouse => {
+            let next = !st.input.air_mouse.load(Ordering::Relaxed);
+            st.input.air_mouse.store(next, Ordering::Relaxed);
+            let _ = st.app.emit("air-mouse-status", next);
+        }
+        RemoteCmd::Launch { kind, id } => {
+            let app = st.app.clone();
+            let cfg_arc = st.config.clone();
+            std::thread::spawn(move || {
+                let _ = crate::launch_item_internal(&app, &cfg_arc, &kind, &id);
+            });
+        }
+        RemoteCmd::Power { action } => match action.as_str() {
+            "minimize" => input_win::minimize_wintv(&st.app),
+            "focus" => input_win::bring_wintv_to_front(&st.app),
+            "sleep" => {
+                let _ = std::process::Command::new("rundll32.exe")
+                    .args(["powrprof.dll,SetSuspendState", "0,1,0"])
+                    .spawn();
+            }
+            "exit" => {
+                st.app.exit(0);
+            }
+            _ => {}
+        },
+    }
+}
+
+const WEB_REMOTE_HTML: &str = r#"<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<title>WinTV Remote</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#080b12;color:#f8fafc;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  header{padding:12px 16px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;align-items:center;justify-content:space-between}
+  .badge{font-size:12px;padding:4px 10px;border-radius:999px;background:#064e3b;color:#34d399}
+  .badge.off{background:#450a0a;color:#fca5a5}
+  main{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+  .tabs{display:grid;grid-template-columns:repeat(3,1fr);background:#0f172a;border-top:1px solid #1e293b}
+  .tab{padding:12px;text-align:center;font-size:13px;color:#94a3b8;border:none;background:none}
+  .tab.active{color:#38bdf8;font-weight:700;border-top:2px solid #38bdf8}
+  .dpad{width:236px;height:236px;margin:4px auto;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:8px}
+  .btn{background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:14px;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:12px 8px}
+  .btn:active{background:#0284c7;transform:scale(.96)}
+  .ok{background:#0284c7;border-color:#38bdf8;border-radius:999px;font-size:17px}
+  .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .row4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .pad{flex:1;min-height:220px;background:#0f172a;border:1px solid #334155;border-radius:18px;display:flex;align-items:center;justify-content:center;color:#64748b;touch-action:none}
+  .textbar{display:flex;gap:8px}
+  input{flex:1;padding:12px;border-radius:12px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:15px}
+  .list{display:flex;flex-direction:column;gap:8px}
+  .item{padding:12px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:12px;display:flex;justify-content:space-between;align-items:center}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v1.2</span></div>
+  <span id="status" class="badge off">Conectando...</span>
+</header>
+<main>
+  <section id="view-dpad" style="display:flex;flex-direction:column;gap:10px;flex:1;justify-content:space-evenly">
+    <div class="row">
+      <button class="btn" onclick="dpad('android_home')">🏠 Home TV</button>
+      <button class="btn" onclick="dpad('recents')">⊞ Recientes</button>
+      <button class="btn" onclick="dpad('home')">📺 WinTV</button>
+    </div>
+    <div class="dpad">
+      <div></div><button class="btn" onclick="dpad('up')">▲</button><div></div>
+      <button class="btn" onclick="dpad('left')">◀</button><button class="btn ok" onclick="dpad('ok')">OK</button><button class="btn" onclick="dpad('right')">▶</button>
+      <div></div><button class="btn" onclick="dpad('down')">▼</button><div></div>
+    </div>
+    <div class="row4">
+      <button class="btn" onclick="dpad('back')">↩ Atrás</button>
+      <button class="btn" onclick="dpad('search')">🔍 Buscar</button>
+      <button class="btn" onclick="dpad('menu')">☰ Menú</button>
+      <button class="btn" onclick="media('captions')">CC</button>
+    </div>
+    <div class="row4">
+      <button class="btn" onclick="media('vol_down')">🔉 -</button>
+      <button class="btn" onclick="media('play_pause')">⏯</button>
+      <button class="btn" onclick="media('vol_up')">🔊 +</button>
+      <button class="btn" onclick="send({type:'boost_android_audio'})">⚡ 100%</button>
+    </div>
+    <div class="row">
+      <button class="btn" onclick="send({type:'window',action:'toggle_f11'})">F11 Ventana</button>
+      <button class="btn" onclick="send({type:'window',action:'next_monitor'})">🖥️ Pantalla</button>
+      <button class="btn" onclick="launch('play_store','com.android.vending')">Play Store</button>
+    </div>
+  </section>
+  <section id="view-pad" class="hidden" style="display:flex;flex-direction:column;gap:12px;height:100%">
+    <div class="textbar">
+      <input id="txt" placeholder="Escribir texto en PC / TV..."/>
+      <button class="btn" style="padding:0 16px" onclick="sendText()">Enviar</button>
+    </div>
+    <div id="touchpad" class="pad">Desliza para mover ratón · Toca para clic</div>
+    <div class="row">
+      <button class="btn" onclick="clickBtn('left')">Clic Izq</button>
+      <button class="btn" onclick="send({type:'toggle_air_mouse'})">Air-Mouse</button>
+      <button class="btn" onclick="clickBtn('right')">Clic Der</button>
+    </div>
+  </section>
+  <section id="view-apps" class="hidden">
+    <div id="catalog" class="list">Cargando catálogo...</div>
+  </section>
+</main>
+<nav class="tabs">
+  <button class="tab active" onclick="showTab('dpad',this)">Control TV</button>
+  <button class="tab" onclick="showTab('pad',this)">Touchpad</button>
+  <button class="tab" onclick="showTab('apps',this)">Apps / Juegos</button>
+</nav>
+<script>
+let ws;
+function connect(){
+  const proto=location.protocol==='https:'?'wss':'ws';
+  ws=new WebSocket(`${proto}://${location.host}/ws`);
+  const st=document.getElementById('status');
+  ws.onopen=()=>{st.textContent='Conectado';st.className='badge'};
+  ws.onclose=()=>{st.textContent='Reconectando...';st.className='badge off';setTimeout(connect,1500)};
+}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o));if(navigator.vibrate)navigator.vibrate(12)}
+function dpad(a){send({type:'dpad',action:a})}
+function media(a){send({type:'media',action:a})}
+function clickBtn(b){send({type:'mouse_click',button:b})}
+function launch(k,i){send({type:'launch',kind:k,id:i})}
+function sendText(){const el=document.getElementById('txt');if(el.value){send({type:'text',value:el.value});el.value=''}}
+function showTab(id,el){
+  ['dpad','pad','apps'].forEach(v=>{document.getElementById('view-'+v).style.display=(v===id)?'flex':'none'});
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  if(id==='apps') loadCatalog();
+}
+document.getElementById('view-pad').style.display='none';
+document.getElementById('view-apps').style.display='none';
+async function loadCatalog(){
+  const r=await fetch('/api/catalog'); const d=await r.json();
+  const c=document.getElementById('catalog'); c.innerHTML='';
+  const add=(title,kind,id,tag)=>{
+    const div=document.createElement('div'); div.className='item';
+    div.innerHTML=`<span>${title} <small style="color:#64748b">${tag}</small></span><button class="btn" style="padding:6px 12px;font-size:13px" onclick="launch('${kind}','${id}')">Abrir</button>`;
+    c.appendChild(div);
+  };
+  d.streaming.forEach(s=>add(s.name,'streaming',s.id,'Streaming'));
+  d.games.forEach(g=>add(g.name,'game',g.id,g.source.toUpperCase()));
+  d.android.forEach(a=>add(a.name,'android',a.package,'Android'));
+}
+const pad=document.getElementById('touchpad');
+let lx=null,ly=null,moved=false;
+pad.addEventListener('touchstart',e=>{const t=e.touches[0];lx=t.clientX;ly=t.clientY;moved=false;});
+pad.addEventListener('touchmove',e=>{
+  e.preventDefault();const t=e.touches[0];
+  if(lx!==null){const dx=(t.clientX-lx)*1.8,dy=(t.clientY-ly)*1.8;if(Math.abs(dx)>1||Math.abs(dy)>1){moved=true;send({type:'mouse_move',dx,dy});}}
+  lx=t.clientX;ly=t.clientY;
+},{passive:false});
+pad.addEventListener('touchend',()=>{if(!moved)clickBtn('left');lx=null;ly=null;});
+connect();
+</script>
+</body>
+</html>"#;

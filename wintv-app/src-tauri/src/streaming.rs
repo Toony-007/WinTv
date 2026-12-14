@@ -1,0 +1,83 @@
+use tauri::{window::Color, AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+const SMART_TV_UA: &str =
+    "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 TV Safari/537.36";
+
+pub fn open_tv_webview(
+    app: &AppHandle,
+    id: &str,
+    title: &str,
+    url: &str,
+    use_tv_ua: bool,
+) -> Result<(), String> {
+    let label = format!(
+        "tv-{}",
+        id.chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect::<String>()
+    );
+
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.show();
+        let _ = existing.set_fullscreen(true);
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let parsed: url::Url = url.parse().map_err(|e| format!("URL inválida: {}", e))?;
+
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parsed))
+        .title(title)
+        .visible(false)
+        .decorations(false)
+        .resizable(true)
+        .fullscreen(true)
+        .background_color(Color(8, 11, 18, 255))
+        .initialization_script(
+            r#"
+            (function() {
+              window.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape' || e.key === 'BrowserHome') {
+                  try { window.close(); } catch (_) {}
+                }
+              }, true);
+
+              window.addEventListener('DOMContentLoaded', function() {
+                try {
+                  var tip = document.createElement('div');
+                  tip.textContent = 'ESC · Botón PS · Back+Start para volver a WinTV';
+                  tip.style.cssText = 'position:fixed;top:16px;right:20px;z-index:2147483647;padding:8px 14px;border-radius:999px;background:rgba(8,11,18,0.84);color:#e2e8f0;border:1px solid rgba(56,189,248,0.45);font:600 13px/1.2 system-ui,sans-serif;pointer-events:none;transition:opacity 500ms ease;';
+                  document.documentElement.appendChild(tip);
+                  setTimeout(function() { tip.style.opacity = '0'; }, 3800);
+                  setTimeout(function() { tip.remove(); }, 4500);
+                } catch (_) {}
+              });
+            })();
+            "#,
+        );
+
+    if use_tv_ua {
+        builder = builder.user_agent(SMART_TV_UA);
+    }
+
+    let win = builder.build().map_err(|e| {
+        // Fallback: open in Edge kiosk/app mode so streaming never dead-ends
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", "msedge", "--kiosk", url, "--edge-kiosk-type=fullscreen"])
+            .spawn();
+        format!("Abriendo en navegador fullscreen: {}", e)
+    })?;
+
+    let _ = win.show();
+    let _ = win.set_fullscreen(true);
+    let _ = win.set_focus();
+    Ok(())
+}
+
+pub fn close_all_tv_webviews(app: &AppHandle) {
+    for (label, win) in app.webview_windows() {
+        if label.starts_with("tv-") {
+            let _ = win.close();
+        }
+    }
+}
