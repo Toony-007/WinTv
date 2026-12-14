@@ -221,7 +221,7 @@ def main() -> None:
         ],
         glow_rgb=(14, 165, 233),
         accent_rgb=(14, 165, 233),
-        badge_text="v2.2.0",
+        badge_text="v2.3.0",
         badge_fill=(14, 165, 233, 38),
         badge_border=(56, 189, 248, 190),
         badge_text_rgb=(186, 230, 253, 255),
@@ -247,7 +247,7 @@ def main() -> None:
     build_header(
         output_path=ASSETS_DIR / "header-install.bmp",
         accent_rgb=(14, 165, 233),
-        subtitle_text="v2.2.0",
+        subtitle_text="v2.3.0",
         subtitle_rgb=(2, 132, 199, 255),
         title_rgb=(15, 23, 42, 255),
     )

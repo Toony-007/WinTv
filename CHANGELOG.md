@@ -2,6 +2,22 @@
 
 Todos los cambios relevantes de cada release quedan documentados aquí.
 
+## [v2.3.0] — Audio WASAPI 100 % Invisible, Control Completo Teclado/Mouse en Android TV y README Animado
+
+### Puente de Audio WASAPI sin ventanas ni iconos extra
+* **Adiós a la ventana flotante `sdk_google_atv...`:** [android_tv.rs](wintv-app/src-tauri/src/android_tv.rs) ahora ejecuta el puente digital `scrcpy` con `--no-window` (junto con `--no-video --no-control`) y aplica `hide_windows_for_pid` como defensa adicional para versiones heredadas, manteniendo el audio WASAPI sin estática totalmente en segundo plano sin ensuciar la barra de tareas.
+
+### Compatibilidad nativa de Teclado y Ratón dentro de Android TV
+* **Hooks Win32 no bloqueantes ([input_win.rs](wintv-app/src-tauri/src/input_win.rs)):**
+  * Canal asíncrono `mpsc::sync_channel` (`WH_MOUSE_LL` + `WH_KEYBOARD_LL`) que se activa únicamente cuando la ventana de Android TV está en primer plano y respeta barra de título, bordes, botones de ventana y escritura de texto libre.
+  * **Ratón:** clic izquierdo exacto traducido al lienzo `1920×1080` (compensando bandas laterales/superiores en cualquier monitor o ventana), arrastre táctil para carruseles, clic derecho / botón lateral 1 = **Atrás**, botón lateral 2 = **Avanzar (`+10s`)**, clic central = **Home Google TV** y rueda vertical/horizontal para desplazarse.
+  * **Teclado:** `Esc` / `Alt+←` = Atrás, `Alt+→` / `AvPág` / `Ctrl+→` = Avanzar, `RePág` / `Ctrl+←` = Retroceder `-10s`, `F2` / `Alt+Inicio` = Home Google TV, `F3` / `Ctrl+F` = Buscar, `F4` / `Apps` = Menú, `F11` = Ventana/Fullscreen, `F12` = Volver a WinTV Hub.
+* **Guía rápida en UI:** añadida fila resumen de controles de teclado y ratón en la pestaña **Android TV** de [App.tsx](wintv-app/src/App.tsx).
+
+### README rediseñado y sincronización `v2.3.0`
+* Nuevos gráficos SVG animados autocontenidos en [docs/assets/](docs/assets/) ([hero-banner.svg](docs/assets/hero-banner.svg), [ecosystem-flow.svg](docs/assets/ecosystem-flow.svg), [divider-wave.svg](docs/assets/divider-wave.svg)) y renovación completa de [README.md](README.md).
+* Actualizadas todas las versiones de escritorio (`v2.3.0`), **Web Remote (`v2.3`)**, branding del instalador NSIS y **`WinTV-Remote-2.3.0.apk`** (`versionCode 10`).
+
 ## [v2.2.0] — Instalador Completo con Branding WinTV y Desinstalador Cero Residuos
 
 ### Nuevo instalador NSIS profesional (`WinTV-2.2.0-Setup.exe`)

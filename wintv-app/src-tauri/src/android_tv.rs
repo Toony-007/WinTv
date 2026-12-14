@@ -16,10 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use windows::core::Interface;
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST,
+    ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::Media::Audio::{
     eConsole, eRender, IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2,
@@ -29,12 +29,13 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindowVisible, SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-    GWL_STYLE, HWND_BOTTOM, HWND_TOP, SWP_FRAMECHANGED, SWP_HIDEWINDOW, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE, WS_BORDER, WS_CAPTION,
-    WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX,
-    WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    EnumWindows, GA_ROOT, GetAncestor, GetClientRect, GetForegroundWindow, GetWindowLongW,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow,
+    SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, HWND_TOP,
+    SWP_FRAMECHANGED, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
+    SW_MINIMIZE, SW_RESTORE, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE,
+    WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
+    WS_THICKFRAME,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -209,10 +210,34 @@ pub fn stop_scrcpy_audio() {
     }
 }
 
+/// Oculta cualquier ventana residual asociada a un PID concreto (respaldo para versiones antiguas de `scrcpy`).
+fn hide_windows_for_pid(target_pid: u32) {
+    let wins = enumerate_visible_windows();
+    unsafe {
+        for w in wins {
+            if w.pid == target_pid {
+                let _ = ShowWindow(w.hwnd, SW_HIDE);
+                let _ = SetWindowPos(
+                    w.hwnd,
+                    HWND_BOTTOM,
+                    -32000,
+                    -32000,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW,
+                );
+            }
+        }
+    }
+}
+
 /// Inicia la captura digital de audio desde `AudioFlinger` hacia Windows WASAPI mediante `scrcpy`.
 ///
+/// Ejecuta `scrcpy` en modo completamente invisible (`--no-window --no-video --no-control`)
+/// para evitar ventanas auxiliares o iconos de SDK en la barra de tareas de Windows.
 /// Lanza primero con `--audio-codec=raw` (PCM sin compresión ni latencia de códec) y,
-/// si el servidor/dispositivo lo rechaza, reintenta automáticamente con Opus por defecto.
+/// si el dispositivo lo rechaza, reintenta automáticamente con Opus por defecto y oculta
+/// cualquier ventana residual si se tratase de un binario heredado sin `--no-window`.
 pub fn start_scrcpy_audio(override_path: Option<&str>) -> Result<String, String> {
     stop_scrcpy_audio();
     let scrcpy = find_scrcpy_exe().ok_or_else(|| {
@@ -244,6 +269,7 @@ pub fn start_scrcpy_audio(override_path: Option<&str>) -> Result<String, String>
     };
 
     let raw_args = [
+        "--no-window",
         "--no-video",
         "--no-control",
         "--audio-source=output",
@@ -257,6 +283,7 @@ pub fn start_scrcpy_audio(override_path: Option<&str>) -> Result<String, String>
     if matches!(child.try_wait(), Ok(Some(_))) {
         let _ = child.wait();
         let opus_args = [
+            "--no-window",
             "--no-video",
             "--no-control",
             "--audio-source=output",
@@ -267,10 +294,25 @@ pub fn start_scrcpy_audio(override_path: Option<&str>) -> Result<String, String>
         std::thread::sleep(Duration::from_millis(800));
         if matches!(child.try_wait(), Ok(Some(_))) {
             let _ = child.wait();
-            return Err("El puente de audio scrcpy se cerró inesperadamente. Verifica que Android TV esté encendido.".into());
+            // Respaldo para versiones antiguas de scrcpy sin flag `--no-window`
+            let legacy_args = [
+                "--no-video",
+                "--no-control",
+                "--audio-source=output",
+                "--audio-buffer=120",
+                "--require-audio",
+            ];
+            child = spawn_with_args(&legacy_args)?;
+            std::thread::sleep(Duration::from_millis(800));
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                let _ = child.wait();
+                return Err("El puente de audio scrcpy se cerró inesperadamente. Verifica que Android TV esté encendido.".into());
+            }
+            hide_windows_for_pid(child.id());
         }
     }
 
+    hide_windows_for_pid(child.id());
     if let Ok(mut guard) = scrcpy_child().lock() {
         *guard = Some(child);
     }
@@ -729,6 +771,71 @@ pub fn move_emulator_to_next_monitor() -> Result<String, String> {
 pub fn is_emulator_foreground() -> bool {
     let fg = crate::input_win::foreground_window_title();
     fg.contains("Android Emulator") || fg.contains("WinTV_AndroidTV")
+}
+
+/// Devuelve el área cliente en coordenadas de pantalla `(left, top, right, bottom)` si el emulador Android TV está en primer plano.
+///
+/// Excluye barra de título y bordes de la ventana para que el arrastre, minimizar,
+/// maximizar y cerrar de Windows funcionen de forma completamente nativa.
+pub fn foreground_emulator_client_rect() -> Option<(i32, i32, i32, i32)> {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return None;
+        }
+        let root = GetAncestor(fg, GA_ROOT);
+        let target = if root.0.is_null() { fg } else { root };
+        let mut buf = [0u16; 256];
+        let len = GetWindowTextW(target, &mut buf);
+        let title = String::from_utf16_lossy(&buf[..len as usize]);
+        if !(title.contains("Android Emulator") || title.contains("WinTV_AndroidTV")) {
+            return None;
+        }
+        let mut rc = RECT::default();
+        if GetClientRect(target, &mut rc).is_err() {
+            return None;
+        }
+        let mut tl = POINT { x: rc.left, y: rc.top };
+        let mut br = POINT { x: rc.right, y: rc.bottom };
+        if !ClientToScreen(target, &mut tl).as_bool() || !ClientToScreen(target, &mut br).as_bool() {
+            return None;
+        }
+        if br.x > tl.x + 100 && br.y > tl.y + 100 {
+            Some((tl.x, tl.y, br.x, br.y))
+        } else {
+            None
+        }
+    }
+}
+
+/// Convierte una coordenada local `(px, py)` dentro de un área cliente `client_w × client_h` al lienzo 1920×1080 de Android TV.
+///
+/// Compensa automáticamente bandas laterales (monitores ultrapanorámicos) y bandas superior/inferior
+/// (ventanas redimensionadas sin relación 16:9 exacta), fijando los límites en `[0..1919, 0..1079]`.
+pub fn map_client_point_to_android(px: i32, py: i32, client_w: i32, client_h: i32) -> (i32, i32) {
+    if client_w <= 0 || client_h <= 0 {
+        return (960, 540);
+    }
+    let target_aspect = 1920.0_f64 / 1080.0_f64;
+    let win_w = client_w as f64;
+    let win_h = client_h as f64;
+    let win_aspect = win_w / win_h;
+
+    let (active_w, active_h, offset_x, offset_y) = if win_aspect > target_aspect {
+        let ah = win_h;
+        let aw = ah * target_aspect;
+        (aw, ah, (win_w - aw) * 0.5, 0.0)
+    } else {
+        let aw = win_w;
+        let ah = aw / target_aspect;
+        (aw, ah, 0.0, (win_h - ah) * 0.5)
+    };
+
+    let nx = (((px as f64) - offset_x) / active_w).clamp(0.0, 1.0);
+    let ny = (((py as f64) - offset_y) / active_h).clamp(0.0, 1.0);
+    let ax = (nx * 1919.0).round() as i32;
+    let ay = (ny * 1079.0).round() as i32;
+    (ax.clamp(0, 1919), ay.clamp(0, 1079))
 }
 
 pub fn get_status(override_path: Option<&str>, avd_name: &str) -> AndroidStatus {
@@ -1235,6 +1342,49 @@ pub fn send_key(override_path: Option<&str>, action: &str) {
     }
 }
 
+/// Inyecta un clic de ratón en coordenadas 1920×1080 de Android TV (`input mouse tap`) vía pipe ADB rápido.
+pub fn send_mouse_tap(override_path: Option<&str>, x: i32, y: i32) {
+    let Some(sdk) = find_sdk_root(override_path) else {
+        return;
+    };
+    let cx = x.clamp(0, 1919);
+    let cy = y.clamp(0, 1079);
+    let cmd = format!("input mouse tap {} {}", cx, cy);
+    if !send_adb_shell_fast(&sdk, &cmd) {
+        let xs = cx.to_string();
+        let ys = cy.to_string();
+        let _ = run_adb(&sdk, &["shell", "input", "mouse", "tap", &xs, &ys]);
+    }
+}
+
+/// Inyecta un arrastre o desplazamiento de ratón entre dos coordenadas 1920×1080 de Android TV (`input mouse swipe`).
+pub fn send_mouse_swipe(
+    override_path: Option<&str>,
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
+    duration_ms: u32,
+) {
+    let Some(sdk) = find_sdk_root(override_path) else {
+        return;
+    };
+    let cx1 = x1.clamp(0, 1919);
+    let cy1 = y1.clamp(0, 1079);
+    let cx2 = x2.clamp(0, 1919);
+    let cy2 = y2.clamp(0, 1079);
+    let dur = duration_ms.clamp(60, 1500);
+    let cmd = format!("input mouse swipe {} {} {} {} {}", cx1, cy1, cx2, cy2, dur);
+    if !send_adb_shell_fast(&sdk, &cmd) {
+        let s1 = cx1.to_string();
+        let s2 = cy1.to_string();
+        let s3 = cx2.to_string();
+        let s4 = cy2.to_string();
+        let s5 = dur.to_string();
+        let _ = run_adb(&sdk, &["shell", "input", "mouse", "swipe", &s1, &s2, &s3, &s4, &s5]);
+    }
+}
+
 pub fn send_text(override_path: Option<&str>, text: &str) {
     let Some(sdk) = find_sdk_root(override_path) else {
         return;
@@ -1383,7 +1533,7 @@ Read-Host 'Presiona Enter para cerrar'
 
 #[cfg(test)]
 mod tests {
-    use super::parse_android_music_volume;
+    use super::{map_client_point_to_android, parse_android_music_volume};
 
     #[test]
     fn test_parse_android_music_volume() {
@@ -1391,5 +1541,18 @@ mod tests {
         assert_eq!(parse_android_music_volume("volume is 15 in range [0..15]"), Some(15));
         assert_eq!(parse_android_music_volume("volume is 0 in range [0..15]"), Some(0));
         assert_eq!(parse_android_music_volume("no volume output"), None);
+    }
+
+    #[test]
+    fn test_map_client_point_to_android() {
+        assert_eq!(map_client_point_to_android(960, 540, 1920, 1080), (960, 540));
+        assert_eq!(map_client_point_to_android(0, 0, 1920, 1080), (0, 0));
+        assert_eq!(map_client_point_to_android(1920, 1080, 1920, 1080), (1919, 1079));
+        // Ultrawide pillarboxed (2560x1080 -> active 1920px centered, offset_x=320)
+        assert_eq!(map_client_point_to_android(100, 540, 2560, 1080), (0, 540));
+        assert_eq!(map_client_point_to_android(1280, 540, 2560, 1080), (960, 540));
+        // Tall letterboxed (1280x1000 -> active 1280x720 centered, offset_y=140)
+        assert_eq!(map_client_point_to_android(640, 20, 1280, 1000), (960, 0));
+        assert_eq!(map_client_point_to_android(640, 500, 1280, 1000), (960, 540));
     }
 }

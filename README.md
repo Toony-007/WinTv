@@ -1,138 +1,232 @@
 <div align="center">
 
-# 📺 WinTV — Smart TV, Gaming & Android TV Hub para Windows
+<a href="releases/v2.3.0/">
+  <img src="docs/assets/hero-banner.svg" alt="WinTV — Smart TV, Gaming & Android TV Hub para Windows" width="100%" />
+</a>
 
-**Convierte cualquier PC con Windows 10/11 en un centro Smart TV, consola de juegos nativos y Android TV / Google TV con Play Store, ejecutable como un `.exe` normal sin particiones ni reinicios.**
+<br /><br />
 
-[![Release](https://img.shields.io/badge/Release-v2.2.0-0ea5e9?style=for-the-badge)](releases/v2.2.0/)
-[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows)](releases/v2.2.0/)
-[![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-f97316?style=for-the-badge)](wintv-app/)
-[![Android Remote](https://img.shields.io/badge/WinTV--Remote-APK%20v2.2.0-10b981?style=for-the-badge&logo=android)](releases/v2.2.0/)
-[![License](https://img.shields.io/badge/License-MIT-8b5cf6?style=for-the-badge)](LICENSE)
+[![Release](https://img.shields.io/badge/Release-v2.3.0-0ea5e9?style=for-the-badge&logo=windows&logoColor=white)](releases/v2.3.0/)
+[![Android Remote](https://img.shields.io/badge/WinTV--Remote-APK%20v2.3.0-10b981?style=for-the-badge&logo=android&logoColor=white)](releases/v2.3.0/)
+[![Stack](https://img.shields.io/badge/Rust%20%2B%20Tauri%20v2-React%2019-f97316?style=for-the-badge&logo=rust&logoColor=white)](wintv-app/)
+[![Audio](https://img.shields.io/badge/WASAPI%20Audio-Invisible%20%26%20Sin%20Estática-8b5cf6?style=for-the-badge)](releases/v2.3.0/)
+[![License](https://img.shields.io/badge/License-MIT-6366f1?style=for-the-badge)](LICENSE)
+
+<br />
+
+[📦 Descargar v2.3.0](#-descarga-rápida-v230) · [✨ Funciones](#-qué-hace-wintv) · [🖱️ Teclado y Mouse](#️-teclado-y-mouse-en-android-tv-v230) · [🎮 Mandos](#-controles-de-mando-ps4--ps5--xbox--switch-pro) · [📱 App Móvil](#-conectar-tu-celular-wintv-remote-230apk) · [💻 Compilar](#-compilar-desde-el-código-fuente)
 
 </div>
 
----
+<br />
 
-## ✨ Características principales
+<img src="docs/assets/divider-wave.svg" width="100%" alt="" />
 
-* 🚀 **Instalador completo con branding WinTV y desinstalador cero residuos (`WinTV-2.2.0-Setup.exe`):** Asistente NSIS Modern UI 2 en español/inglés con términos de uso y licencia MIT obligatoria, modo por usuario o para todo el equipo, selección interactiva de componentes (WebView2 automático, regla de Firewall LAN `TCP 8765`, acceso directo en Escritorio, inicio opcional con Windows y asistente en 1 clic de Android TV + Google Play Store) y desinstalador completo que limpia carpeta del programa, caché WebView2, configuración, accesos directos y reglas sin dejar archivos residuales.
-* 🎮 **Juegos PC Multi-Tienda al 100%:** Detección automática de **Steam**, **Epic Games**, **GOG Galaxy**, **Ubisoft Connect**, **Xbox / PC Game Pass** y ejecutables personalizados, con filtros por tienda, carátulas reales y sección de **Favoritos** en Inicio.
-* 📺 **Streaming TV + Modo DRM 1080p/4K:** WebView TV dedicado para interfaz Leanback (`Alt+Inicio` para volver sin romper `Atrás`) y modo opcional **Edge App Fullscreen (DRM HD/4K)** para Netflix, Prime Video, Disney+, Max y Spotify.
-* 🤖 **Google TV / Android TV integrado para todo público:** Diagnósticos visuales simples, opciones avanzadas (motor de audio/GPU/RAM) agrupadas limpiamente bajo desplegable, **`Ajustes del TV`**, instalación de `.apk` locales y supresión nativa Win32 de barras grises laterales.
-* 🔊 **Audio Digital WASAPI al 100% Sin Estática:** Captura audio PCM digital bit-exacto directamente desde `AudioFlinger` hacia SDL3 WASAPI (`scrcpy`), con volumen alto por defecto (`15/15`) y sesión CoreAudio desmuteada en Windows 11.
-* 🎯 **Mandos ampliados (PS4, PS5 DualSense, Xbox, Nintendo Switch Pro, 8BitDo, Logitech, Razer):** Navegación completa dentro de WinTV y Android TV en `< 10 ms`, con botón **`□` / `X` = Favorito**, **`L2` / `R2` = Volumen**, **`Botón PS / Back+Start` = Volver a WinTV** y velocidad Air-Mouse configurable.
-* 📱 **App Android `WinTV-Remote.apk` v2.2.0 + Web LAN:** Compatible con tablets sin cámara, pantalla encendida al jugar en Mando Pro, botón Atrás nativo, guía de conexión en 2 pasos, historial de últimos 3 PCs, sub-vistas **`Android TV`** / **`WinTV PC`** y catálogo LAN (filtrando IPs virtuales de Docker/WSL/Hyper-V).
+## 📦 Descarga rápida (`v2.3.0`)
 
----
+> **Convierte cualquier PC con Windows 10/11 en un centro Smart TV, lanzador de juegos de PC y Android TV / Google TV oficial con Play Store** — ejecutable como cualquier programa `.exe` normal, sin particiones, sin dual-boot y sin conocimientos técnicos avanzados.
 
-## 📦 Descargas e historial de versiones (`releases/`)
+| Plataforma | Descarga directa | Qué incluye |
+| :--- | :--- | :--- |
+| 🪟 **Instalador Windows** | **[`WinTV-2.3.0-Setup.exe`](releases/v2.3.0/WinTV-2.3.0-Setup.exe)** | Asistente completo con Términos y Licencia MIT, WebView2 automático, Firewall Wi-Fi (`TCP 8765`), inicio opcional con Windows y desinstalador **cero residuos**. |
+| 📦 **Ejecutable Portable** | **[`WinTV-2.3.0.exe`](releases/v2.3.0/WinTV-2.3.0.exe)** | Binario nativo x64 directo en Rust + Tauri v2. |
+| 📱 **Control Remoto Android** | **[`WinTV-Remote-2.3.0.apk`](releases/v2.3.0/WinTV-Remote-2.3.0.apk)** | App Android con D-Pad TV, Touchpad + Teclado, Mando Pro (PS4 / Xbox 360 / Xbox One) y vinculación por QR en 2 pasos. |
 
-| Versión | Instalador / Ejecutable Windows | App Android | Destacado |
+<details>
+<summary><b>📜 Ver historial completo de releases (v2.3.0 → v1.0.0)</b></summary>
+
+<br />
+
+| Versión | Windows | Android APK | Novedades principales |
 | :--- | :--- | :--- | :--- |
-| **`v2.2.0` (Actual)** | [`WinTV-2.2.0-Setup.exe`](releases/v2.2.0/WinTV-2.2.0-Setup.exe) · [`WinTV-2.2.0.exe`](releases/v2.2.0/WinTV-2.2.0.exe) | [`WinTV-Remote-2.2.0.apk`](releases/v2.2.0/WinTV-Remote-2.2.0.apk) | **Instalador NSIS completo (Términos + Licencia, Componentes, Branding WinTV, AllUsers/User) y Desinstalador cero residuos** |
-| `v2.1.0` | [`WinTV-2.1.0-Setup.exe`](releases/v2.1.0/WinTV-2.1.0-Setup.exe) · [`WinTV-2.1.0.exe`](releases/v2.1.0/WinTV-2.1.0.exe) | [`WinTV-Remote-2.1.0.apk`](releases/v2.1.0/WinTV-Remote-2.1.0.apk) | Instalador autocontenido (WebView2 + Firewall + JRE 17 portátil), UX simplificada y código comentado |
-| `v2.0.0` | [`WinTV-2.0.0-Setup.exe`](releases/v2.0.0/WinTV-2.0.0-Setup.exe) · [`WinTV-2.0.0.exe`](releases/v2.0.0/WinTV-2.0.0.exe) | [`WinTV-Remote-2.0.0.apk`](releases/v2.0.0/WinTV-Remote-2.0.0.apk) | Arquitectura async, instancia única, GOG/Xbox/Ubisoft, Edge DRM, Favoritos, GPUs/RAM y móvil v2.0 |
-| `v1.4.1` | [`WinTV-1.4.1-Setup.exe`](releases/v1.4.1/WinTV-1.4.1-Setup.exe) · [`WinTV-1.4.1.exe`](releases/v1.4.1/WinTV-1.4.1.exe) | [`WinTV-Remote-1.4.1.apk`](releases/v1.4.1/WinTV-Remote-1.4.1.apk) | Navegación espacial coherente, foco remoto siempre visible y vista WinTV PC limpia |
-| `v1.4.0` | [`WinTV-1.4.0-Setup.exe`](releases/v1.4.0/WinTV-1.4.0-Setup.exe) · [`WinTV-1.4.0.exe`](releases/v1.4.0/WinTV-1.4.0.exe) | [`WinTV-Remote-1.4.0.apk`](releases/v1.4.0/WinTV-Remote-1.4.0.apk) | Control móvil segmentado (Android TV / WinTV PC), volumen independiente, Ajustes TV y audio directo 100% |
-| `v1.3.0` | [`WinTV-1.3.0-Setup.exe`](releases/v1.3.0/WinTV-1.3.0-Setup.exe) · [`WinTV-1.3.0.exe`](releases/v1.3.0/WinTV-1.3.0.exe) | [`WinTV-Remote-1.3.0.apk`](releases/v1.3.0/WinTV-Remote-1.3.0.apk) | Puente de Audio Digital WASAPI (cero estática) |
-| `v1.2.1` | [`WinTV-1.2.1-Setup.exe`](releases/v1.2.1/WinTV-1.2.1-Setup.exe) · [`WinTV-1.2.1.exe`](releases/v1.2.1/WinTV-1.2.1.exe) | [`WinTV-Remote-1.2.0.apk`](releases/v1.2.0/WinTV-Remote-1.2.0.apk) | UI responsiva `<1380px` y calibración 48 kHz |
-| `v1.2.0` | [`WinTV-1.2.0-Setup.exe`](releases/v1.2.0/WinTV-1.2.0-Setup.exe) · [`WinTV-1.2.0.exe`](releases/v1.2.0/WinTV-1.2.0.exe) | [`WinTV-Remote-1.2.0.apk`](releases/v1.2.0/WinTV-Remote-1.2.0.apk) | Mando PS4 DualShock 4 al 100%, `F11` multi-monitor, UI móvil |
-| `v1.1.0` | [`WinTV-1.1.0-Setup.exe`](releases/v1.1.0/WinTV-1.1.0-Setup.exe) · [`WinTV-1.1.0.exe`](releases/v1.1.0/WinTV-1.1.0.exe) | [`WinTV-Remote-1.1.0.apk`](releases/v1.1.0/WinTV-Remote-1.1.0.apk) | Eliminación de barra gris lateral Android TV |
-| `v1.0.0` | [`WinTV-Setup.exe`](releases/v1.0.0/WinTV-Setup.exe) · [`WinTV.exe`](releases/v1.0.0/WinTV.exe) | [`WinTV-Remote.apk`](releases/v1.0.0/WinTV-Remote.apk) | Primer lanzamiento estable del ecosistema |
+| **`v2.3.0` (Actual)** | [`WinTV-2.3.0-Setup.exe`](releases/v2.3.0/WinTV-2.3.0-Setup.exe) · [`WinTV-2.3.0.exe`](releases/v2.3.0/WinTV-2.3.0.exe) | [`WinTV-Remote-2.3.0.apk`](releases/v2.3.0/WinTV-Remote-2.3.0.apk) | **Puente WASAPI 100 % invisible (`--no-window`, sin ventana `sdk_google_atv`), control completo de Teclado y Mouse en Android TV y README animado** |
+| `v2.2.0` | [`WinTV-2.2.0-Setup.exe`](releases/v2.2.0/WinTV-2.2.0-Setup.exe) · [`WinTV-2.2.0.exe`](releases/v2.2.0/WinTV-2.2.0.exe) | [`WinTV-Remote-2.2.0.apk`](releases/v2.2.0/WinTV-Remote-2.2.0.apk) | Instalador NSIS completo con branding WinTV, Términos + Licencia, Componentes y Desinstalador cero residuos |
+| `v2.1.0` | [`WinTV-2.1.0-Setup.exe`](releases/v2.1.0/WinTV-2.1.0-Setup.exe) · [`WinTV-2.1.0.exe`](releases/v2.1.0/WinTV-2.1.0.exe) | [`WinTV-Remote-2.1.0.apk`](releases/v2.1.0/WinTV-Remote-2.1.0.apk) | JRE 17 Temurin portátil automático, `WinTV-Runtime` persistente y documentación senior completa |
+| `v2.0.0` | [`WinTV-2.0.0-Setup.exe`](releases/v2.0.0/WinTV-2.0.0-Setup.exe) · [`WinTV-2.0.0.exe`](releases/v2.0.0/WinTV-2.0.0.exe) | [`WinTV-Remote-2.0.0.apk`](releases/v2.0.0/WinTV-Remote-2.0.0.apk) | Backend async, instancia única, Steam/Epic/GOG/Ubisoft/Xbox, Edge DRM, Favoritos y móvil v2.0 |
+| `v1.4.1` | [`WinTV-1.4.1-Setup.exe`](releases/v1.4.1/WinTV-1.4.1-Setup.exe) · [`WinTV-1.4.1.exe`](releases/v1.4.1/WinTV-1.4.1.exe) | [`WinTV-Remote-1.4.1.apk`](releases/v1.4.1/WinTV-Remote-1.4.1.apk) | Navegación espacial borde-a-borde coherente y foco remoto visible |
+| `v1.4.0` | [`WinTV-1.4.0-Setup.exe`](releases/v1.4.0/WinTV-1.4.0-Setup.exe) · [`WinTV-1.4.0.exe`](releases/v1.4.0/WinTV-1.4.0.exe) | [`WinTV-Remote-1.4.0.apk`](releases/v1.4.0/WinTV-Remote-1.4.0.apk) | Control móvil segmentado (`Android TV` / `WinTV PC`), volumen independiente y Ajustes TV |
+| `v1.3.0` | [`WinTV-1.3.0-Setup.exe`](releases/v1.3.0/WinTV-1.3.0-Setup.exe) · [`WinTV-1.3.0.exe`](releases/v1.3.0/WinTV-1.3.0.exe) | [`WinTV-Remote-1.3.0.apk`](releases/v1.3.0/WinTV-Remote-1.3.0.apk) | Puente de Audio Digital WASAPI sin estática en Windows 11 |
+| `v1.2.1` | [`WinTV-1.2.1-Setup.exe`](releases/v1.2.1/WinTV-1.2.1-Setup.exe) · [`WinTV-1.2.1.exe`](releases/v1.2.1/WinTV-1.2.1.exe) | [`WinTV-Remote-1.2.0.apk`](releases/v1.2.0/WinTV-Remote-1.2.0.apk) | Barra superior responsiva `<1380px` y limpieza de audio 48 kHz |
+| `v1.2.0` | [`WinTV-1.2.0-Setup.exe`](releases/v1.2.0/WinTV-1.2.0-Setup.exe) · [`WinTV-1.2.0.exe`](releases/v1.2.0/WinTV-1.2.0.exe) | [`WinTV-Remote-1.2.0.apk`](releases/v1.2.0/WinTV-Remote-1.2.0.apk) | DualShock 4 nativo completo, `F11` multi-monitor y home Android TV |
+| `v1.1.0` | [`WinTV-1.1.0-Setup.exe`](releases/v1.1.0/WinTV-1.1.0-Setup.exe) · [`WinTV-1.1.0.exe`](releases/v1.1.0/WinTV-1.1.0.exe) | [`WinTV-Remote-1.1.0.apk`](releases/v1.1.0/WinTV-Remote-1.1.0.apk) | Eliminación Win32 de barra gris lateral del emulador |
+| `v1.0.0` | [`WinTV-Setup.exe`](releases/v1.0.0/WinTV-Setup.exe) · [`WinTV.exe`](releases/v1.0.0/WinTV.exe) | [`WinTV-Remote.apk`](releases/v1.0.0/WinTV-Remote.apk) | Primera versión estable del ecosistema |
 
-> También encontrarás siempre la última versión copiada directamente en la raíz de [`releases/`](releases/). Consulta el detalle completo de cada entrega en [CHANGELOG.md](CHANGELOG.md).
+> Consulta el detalle técnico de cada entrega en [CHANGELOG.md](CHANGELOG.md).
+
+</details>
+
+<br />
+
+<img src="docs/assets/divider-wave.svg" width="100%" alt="" />
+
+## ✨ ¿Qué hace WinTV?
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🤖 Google TV + Audio Invisible Sin Estática</h3>
+      <ul>
+        <li>Ejecuta <b>Google TV (Android 36)</b> con <b>Google Play Store</b> e instalación de <code>.apk</code> en 1 clic sin herramientas de desarrollador previas (descarga automática de Java 17 portátil, Android SDK y <code>scrcpy</code>).</li>
+        <li><b>Nuevo en v2.3.0:</b> puente de audio <b>WASAPI</b> 100 % invisible con <code>scrcpy --no-window</code> — desaparece por completo la ventana flotante <code>sdk_google_atv...</code> en segundo plano y la barra de tareas queda limpia.</li>
+        <li>Supresión nativa Win32 de barras grises laterales y modo ventana/fullscreen con <kbd>F11</kbd> entre monitores.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🖱️ Teclado y Mouse nativos en Android TV</h3>
+      <ul>
+        <li><b>Nuevo en v2.3.0:</b> soporte nativo de mouse y atajos de teclado mediante hooks Win32 no bloqueantes y pipe ADB de baja latencia (<code>&lt; 10 ms</code>).</li>
+        <li><b>Clic izquierdo</b> exacto con compensación automática 16:9 (incluso en monitores ultrapanorámicos o ventanas redimensionadas) y arrastre táctil para listas.</li>
+        <li><b>Atrás, Avanzar, Rueda, Home TV y Buscar</b> con el ratón o el teclado sin interferir jamás con la escritura libre en YouTube o Play Store.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🎮 Tus Juegos PC Multi-Tienda + Streaming 4K</h3>
+      <ul>
+        <li>Detecta automáticamente juegos de <b>Steam</b>, <b>Epic Games</b>, <b>GOG Galaxy</b>, <b>Ubisoft Connect</b>, <b>Xbox / PC Game Pass</b> y ejecutables personalizados.</li>
+        <li>Integración directa de <b>YouTube TV</b> (Leanback), <b>Stremio</b>, <b>Netflix</b>, <b>Prime Video</b>, <b>Disney+</b>, <b>Twitch</b>, <b>Spotify</b> y <b>Plex</b>, con modo opcional <b>Edge App DRM 1080p/4K</b>.</li>
+        <li>Fila de <b>Favoritos</b> sincronizada con disco y navegable con mando.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🪄 Instalador Completo y Cero Residuos</h3>
+      <ul>
+        <li>Asistente NSIS con identidad visual WinTV, pantalla de Términos y Licencia MIT obligatoria, modo por usuario o para todo el equipo y selección interactiva de componentes.</li>
+        <li><b>Desinstalador limpio definitivo:</b> detiene procesos activos, libera WebView2, borra carpeta de instalación, accesos directos, regla Firewall <code>TCP 8765</code>, claves de registro y permite limpiar configuración y runtime.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+<br />
+
+<div align="center">
+  <img src="docs/assets/ecosystem-flow.svg" alt="Arquitectura y Flujo del Ecosistema WinTV" width="100%" />
+</div>
+
+<br />
+
+<img src="docs/assets/divider-wave.svg" width="100%" alt="" />
+
+## 🖱️ Teclado y Mouse en Android TV (`v2.3.0`)
+
+Cuando la ventana de **Android TV / Google TV** está activa, WinTV traduce directamente tu mouse y atajos de teclado manteniendo intactos el arrastre de ventana, los botones `− / □ / ×` y la escritura normal en cualquier buscador:
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>🖱️ Ratón</h4>
+      <table>
+        <thead>
+          <tr><th>Acción de Ratón</th><th>Función en Android TV</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><b>Clic izquierdo</b></td><td>Seleccionar / Abrir elemento exacto</td></tr>
+          <tr><td><b>Mantener y arrastrar</b></td><td>Desplazar carruseles o páginas</td></tr>
+          <tr><td><b>Clic derecho</b></td><td><b>Atrás / Regresar</b></td></tr>
+          <tr><td><b>Botón lateral 1 / 2</b></td><td><b>Regresar</b> / <b>Avanzar (+10s)</b></td></tr>
+          <tr><td><b>Clic rueda (central)</b></td><td><b>Home Google TV</b></td></tr>
+          <tr><td><b>Rueda arriba / abajo</b></td><td>Mover foco ↑ / ↓ (<kbd>Shift</kbd>+Rueda = ← / →)</td></tr>
+        </tbody>
+      </table>
+    </td>
+    <td width="50%" valign="top">
+      <h4>⌨️ Teclado</h4>
+      <table>
+        <thead>
+          <tr><th>Tecla / Atajo</th><th>Función en Android TV</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> · <kbd>Enter</kbd></td><td>Navegar interfaz y confirmar</td></tr>
+          <tr><td><kbd>Esc</kbd> · <kbd>Alt</kbd>+<kbd>←</kbd> · <kbd>Atrás nav.</kbd></td><td><b>Atrás / Regresar</b></td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>→</kbd> · <kbd>Ctrl</kbd>+<kbd>→</kbd> · <kbd>AvPág</kbd></td><td><b>Avanzar</b> / <b>Adelantar vídeo</b></td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>←</kbd> · <kbd>RePág</kbd></td><td><b>Retroceder vídeo (-10s)</b></td></tr>
+          <tr><td><kbd>F2</kbd> · <kbd>Alt</kbd>+<kbd>Inicio</kbd></td><td><b>Home Google TV</b></td></tr>
+          <tr><td><kbd>F3</kbd> · <kbd>Ctrl</kbd>+<kbd>F</kbd> · <kbd>Ctrl</kbd>+<kbd>Espacio</kbd></td><td>Buscar · Play/Pausa multimedia</td></tr>
+          <tr><td><kbd>F11</kbd> · <kbd>F12</kbd></td><td>Ventana/Fullscreen · <b>Volver a WinTV Hub</b></td></tr>
+        </tbody>
+      </table>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## 🔊 Arquitectura de Audio Digital WASAPI (`v1.3.0`)
+## 🎮 Controles de Mando (PS4 / PS5 / Xbox / Switch Pro)
 
-¿Por qué algunos PCs con Windows 11 escuchaban estática en el emulador?
-
-```
-[Antes] Android AudioFlinger (48 kHz) ─▶ QEMU winaudio / dsound ─▶ Windows 11 Mixer (estática / resampling)
-[v1.3.0] Android TV (-audio none) ──▶ scrcpy Audio Capture (PCM / Opus over ADB) ─▶ SDL3 WASAPI limpio
-```
-
-En la pestaña **Android TV** puedes:
-1. Verificar el estado en vivo de **Audio WASAPI** (`Activo (Sin Estática)`, `Listo` o `No instalado`).
-2. Instalar o reparar el puente en **1 clic** (`Instalar Puente WASAPI (scrcpy)`) en `%LOCALAPPDATA%\WinTV\scrcpy\`.
-3. Elegir entre **Audio Digital WASAPI**, **DirectSound**, **HDA Clásico** o **WinAudio**, con volumen alto automático al **100% (`15/15`)** y botón directo **Volumen Android 100%**.
-
----
-
-## 🎮 Controles de Mando (DualShock 4 / Xbox)
-
-WinTV detecta tu mando vía XInput / HID Raw Input en Windows y cambia el comportamiento según la ventana activa:
+WinTV detecta tu mando vía **XInput** y **WinMM HID** en Windows adaptándose automáticamente según la ventana activa:
 
 | Botón | Dentro de **WinTV Hub** | Dentro de **Android TV / Google TV** |
 | :--- | :--- | :--- |
 | **Cruceta / Stick Izq.** | Navegar tarjetas y menús | Navegar interfaz Google TV |
 | **✕ / A** | Abrir app, juego o streaming | OK / Seleccionar |
-| **○ / B** | Atrás / Pestaña Inicio | Atrás (Android `KEYCODE_BACK`) |
-| **△ / Y** | Abrir Ajustes | Búsqueda por texto / voz |
+| **○ / B** | Atrás / Pestaña Inicio | Atrás (`KEYCODE_BACK`) |
+| **△ / Y** | Abrir Ajustes | Búsqueda en Google TV |
 | **□ / X** | Alternar Favorito | Menú contextual |
 | **L1 / R1** | Cambiar pestaña superior | Retroceder `-10s` / Avanzar `+10s` |
-| **L2 / R2** | — | Volumen `-` / Volumen `+` |
-| **Options / Start** | Ventana / Pantalla Completa (`F11`) | Play / Pausa |
-| **Share / Back** | Modo ventana rápido | **Home Google TV** (vuelve al launcher TV) |
-| **Botón PS / Guía** | Traer WinTV al frente | **Volver a WinTV Hub** |
-| **Touchpad (PS4)** | Activar / desactivar Air-Mouse | — |
+| **L2 / R2** | Volumen `-` / `+` de Windows | Volumen `-` / `+` de Windows |
+| **Options / Start** | Ventana / Pantalla Completa (<kbd>F11</kbd>) | Play / Pausa |
+| **Share / Back** | — | **Home Google TV** (pantalla principal del TV) |
+| **Botón PS / Share+Options** | Traer WinTV al frente | **Volver a WinTV Hub** |
+| **Touchpad (PS4) / L1+R1+Back** | Activar / desactivar **Air-Mouse** | Activar / desactivar **Air-Mouse** |
 
 ---
 
-## 📱 Conectar tu celular (`WinTV-Remote-2.2.0.apk`)
+## 📱 Conectar tu celular (`WinTV-Remote-2.3.0.apk`)
 
 1. Conecta tu PC y tu teléfono a la **misma red Wi-Fi / LAN**.
 2. Abre **WinTV**, entra en **Ajustes** (o pulsa **`Conectar Celular`** arriba a la derecha).
-3. Instala [`releases/v2.2.0/WinTV-Remote-2.2.0.apk`](releases/v2.2.0/WinTV-Remote-2.2.0.apk) en tu teléfono Android, toca el icono de conexión arriba a la derecha y **escanea el código QR** (o escribe la `IP:8765` mostrada en pantalla).
-   * *Alternativa sin instalar APK:* abre `http://<ip-de-tu-pc>:8765` desde el navegador del celular.
-
-> **Firewall de Windows:** la primera vez que ejecutes `WinTV`, Windows te pedirá permiso de red para el puerto TCP `8765`. Marca **Redes privadas** y pulsa **Permitir**.
+3. Instala [`releases/v2.3.0/WinTV-Remote-2.3.0.apk`](releases/v2.3.0/WinTV-Remote-2.3.0.apk) en tu Android, toca el indicador de conexión arriba a la derecha y **escanea el código QR** (o escribe la `IP:8765` mostrada).
+   * *Alternativa sin APK:* abre `http://<ip-de-tu-pc>:8765` desde cualquier navegador móvil (**Web Remote v2.3**).
 
 ---
 
-## 🛠️ Arquitectura del proyecto
+<details>
+<summary><b>🛠️ Arquitectura del proyecto y estructura de carpetas</b></summary>
 
-```
+```text
 WinTv/
-├── wintv-app/              # Escritorio Windows (Tauri v2 + Rust + React/TS)
-│   ├── src/                # UI Smart TV responsiva, carrusel, ajustes, QR pairing
-│   └── src-tauri/src/
-│       ├── main.rs / lib.rs# Comandos Tauri y ciclo de vida (limpieza scrcpy al salir)
-│       ├── android_tv.rs   # Gestión AVD, supresión de barras Win32, pipe ADB y puente WASAPI
-│       ├── input_win.rs    # DualShock 4 / XInput + enrutamiento por ventana activa + F11
-│       ├── games.rs        # Escáner automático de Steam, Epic Games y apps locales
-│       ├── streaming.rs    # Ventanas WebView2 dedicadas con User-Agent TV y DRM
-│       ├── remote_server.rs# Servidor HTTP + WebSocket (Axum) para Control Celular
-│       └── config.rs       # Persistencia en %APPDATA%\WinTV\config.json
-├── wintv-remote/           # App móvil Android (Capacitor 7 + React + TS)
-│   ├── src/                # Control TV Box, Mouse/Teclado, Gamepad Pro (3 skins)
-│   └── android/            # Proyecto Gradle Android (sin claves privadas ni rutas locales)
-└── releases/               # Binarios compilados por versión (v1.0.0 .. v1.3.0)
+├── docs/assets/                # SVGs animados autocontenidos del README
+├── wintv-app/                  # Escritorio Windows (Tauri v2 + Rust + React 19 / TS)
+│   ├── src/                    # Interfaz Smart TV responsiva, carrusel, ajustes, QR
+│   └── src-tauri/
+│       ├── packaging/windows/  # Plantilla NSIS custom, términos, idiomas y bitmaps BMP
+│       └── src/
+│           ├── main.rs / lib.rs# Orquestación Tauri, flags CLI del instalador y ciclo de vida
+│           ├── android_tv.rs   # AVD, supresión Qt, audio WASAPI --no-window, ADB y mouse 16:9
+│           ├── input_win.rs    # DualShock/XInput + hooks WH_MOUSE_LL/WH_KEYBOARD_LL + F11/F12
+│           ├── games.rs        # Escáner de Steam, Epic, GOG, Ubisoft, Xbox y apps custom
+│           ├── streaming.rs    # WebView2 con User-Agent TV y Edge Fullscreen DRM
+│           ├── remote_server.rs# Servidor Axum HTTP + WebSocket (LAN TCP 8765)
+│           └── config.rs       # Persistencia en %APPDATA%\WinTV\config.json
+├── wintv-remote/               # App móvil Android (Capacitor 7 + React + TS + Java)
+└── releases/                   # Instaladores, ejecutables portables y APKs por versión
 ```
 
----
+</details>
 
-## 💻 Compilar desde el código fuente
+<details>
+<summary><b>💻 Compilar desde el código fuente</b></summary>
 
-### Requisitos previos (Windows 10/11 x64)
+#### Requisitos previos (Windows 10/11 x64)
 * **Node.js 20+**, **Rust / Cargo**, **WebView2** (incluido en Windows 11).
 * Para compilar el APK: **JDK 21** y **Android SDK (Platform 35)**.
 
-### 1. Compilar la app de escritorio (`WinTV.exe` + `Setup.exe`)
+#### 1. Escritorio Windows (`WinTV.exe` + `Setup.exe`)
 ```powershell
 cd wintv-app
 npm.cmd install
 npm.cmd run tauri build
 ```
-Pruebas de backend:
+Pruebas unitarias y documentación Rust:
 ```powershell
 cd wintv-app\src-tauri
 cargo test
+cargo doc --no-deps
 ```
 
-### 2. Compilar el control remoto Android (`WinTV-Remote.apk`)
+#### 2. Control remoto Android (`WinTV-Remote.apk`)
 ```powershell
 cd wintv-remote
 npm.cmd install
@@ -142,8 +236,18 @@ cd android
 .\gradlew.bat assembleDebug --no-daemon
 ```
 
+</details>
+
 ---
 
-## 📄 Licencia y Seguridad
+<div align="center">
+
+<img src="docs/assets/divider-wave.svg" width="100%" alt="" />
+
+<br />
 
 Distribuido bajo licencia **MIT** — consulta [LICENSE](LICENSE), [SECURITY.md](SECURITY.md) y [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**WinTV `v2.3.0`** · Hecho para disfrutar tu PC como un verdadero Smart TV
+
+</div>

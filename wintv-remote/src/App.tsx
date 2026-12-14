@@ -459,7 +459,7 @@ export default function App() {
           <div className="brand">
             <Tv size={19} color="#38bdf8" />
             <span>WinTV</span>
-            <span className="brand-ver">v2.2</span>
+            <span className="brand-ver">v2.3</span>
           </div>
           <div className="topbar-right">
             {tab !== "tv" && tab !== "apps" && (

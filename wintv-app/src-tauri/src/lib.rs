@@ -506,6 +506,7 @@ pub fn run() {
                 let _ = input_win::toggle_window_fullscreen(&handle, "main");
             }
             input_win::start_gamepad_loop(handle.clone(), input.clone(), cfg.clone());
+            input_win::start_android_input_bridge(handle.clone(), cfg.clone());
             spawn_remote_server(AppState {
                 app: handle.clone(),
                 config: cfg.clone(),

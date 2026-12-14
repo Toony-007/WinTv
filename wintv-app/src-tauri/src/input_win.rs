@@ -6,12 +6,12 @@
 //! las operaciones de pantalla completa/multi-monitor (`F11`).
 
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, POINT};
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HMODULE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Media::Multimedia::{
     joyGetDevCapsW, joyGetNumDevs, joyGetPosEx, JOYCAPSW, JOYERR_NOERROR, JOYINFOEX,
 };
@@ -20,9 +20,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
     KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-    MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_BACK, VK_DOWN, VK_ESCAPE, VK_F11, VK_F4,
-    VK_LEFT, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MENU,
-    VK_RETURN, VK_RIGHT, VK_TAB, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_APPS, VK_BACK, VK_BROWSER_BACK,
+    VK_BROWSER_FORWARD, VK_BROWSER_HOME, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F11, VK_F12,
+    VK_F2, VK_F3, VK_F4, VK_HOME, VK_LEFT, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
+    VK_MEDIA_PREV_TRACK, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE,
+    VK_TAB, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
 use windows::Win32::UI::Input::XboxController::{
     XInputGetState, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK,
@@ -31,9 +33,12 @@ use windows::Win32::UI::Input::XboxController::{
     XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowTextW,
-    GetWindowThreadProcessId, SetCursorPos, SetForegroundWindow, ShowWindow, GA_ROOT, SW_MINIMIZE,
-    SW_RESTORE,
+    CallNextHookEx, FindWindowW, GetAncestor, GetCursorPos, GetForegroundWindow, GetMessageW,
+    GetWindowTextW, GetWindowThreadProcessId, SetCursorPos, SetForegroundWindow, SetWindowsHookExW,
+    ShowWindow, GA_ROOT, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, SW_MINIMIZE, SW_RESTORE,
+    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
 use crate::android_tv;
@@ -655,6 +660,17 @@ pub fn start_gamepad_loop(app: AppHandle, state: InputState, config: Arc<Mutex<W
         let mut prev_sig: (u32, String, String) = (99, String::new(), String::new());
 
         loop {
+            // Actualizar caché atómica de ventana Android TV en primer plano para hooks LL no bloqueantes
+            if let Some((l, t, r, b)) = android_tv::foreground_emulator_client_rect() {
+                ANDROID_RECT_L.store(l, Ordering::Relaxed);
+                ANDROID_RECT_T.store(t, Ordering::Relaxed);
+                ANDROID_RECT_R.store(r, Ordering::Relaxed);
+                ANDROID_RECT_B.store(b, Ordering::Relaxed);
+                ANDROID_FG_ACTIVE.store(true, Ordering::Relaxed);
+            } else {
+                ANDROID_FG_ACTIVE.store(false, Ordering::Relaxed);
+            }
+
             // Global F11 hotkey detection for Android TV, Streaming WebView, or WinTV
             let f11_down = unsafe { (GetAsyncKeyState(VK_F11.0 as i32) as u16 & 0x8000) != 0 };
             if f11_down && !prev_f11 {
@@ -926,5 +942,271 @@ pub fn start_gamepad_loop(app: AppHandle, state: InputState, config: Arc<Mutex<W
 
             std::thread::sleep(Duration::from_millis(16));
         }
+    });
+}
+
+// ============================================================================
+// Puente nativo Win32 de Teclado y Ratón para Android TV (WH_MOUSE_LL / WH_KEYBOARD_LL)
+// ============================================================================
+
+enum AndroidInputCmd {
+    Key(&'static str),
+    MouseTap(i32, i32),
+    MouseSwipe(i32, i32, i32, i32, u32),
+    BringWinTvFront,
+}
+
+static ANDROID_FG_ACTIVE: AtomicBool = AtomicBool::new(false);
+static ANDROID_RECT_L: AtomicI32 = AtomicI32::new(0);
+static ANDROID_RECT_T: AtomicI32 = AtomicI32::new(0);
+static ANDROID_RECT_R: AtomicI32 = AtomicI32::new(0);
+static ANDROID_RECT_B: AtomicI32 = AtomicI32::new(0);
+
+static LBTN_SWALLOWED: AtomicBool = AtomicBool::new(false);
+static LBTN_DOWN_X: AtomicI32 = AtomicI32::new(0);
+static LBTN_DOWN_Y: AtomicI32 = AtomicI32::new(0);
+static RBTN_SWALLOWED: AtomicBool = AtomicBool::new(false);
+static MBTN_SWALLOWED: AtomicBool = AtomicBool::new(false);
+static XBTN_SWALLOWED: AtomicBool = AtomicBool::new(false);
+static LAST_WHEEL_MS: AtomicU64 = AtomicU64::new(0);
+
+const FALSE_ATOMIC: AtomicBool = AtomicBool::new(false);
+static SWALLOWED_VKS: [AtomicBool; 256] = [FALSE_ATOMIC; 256];
+
+static ANDROID_INPUT_TX: OnceLock<mpsc::SyncSender<AndroidInputCmd>> = OnceLock::new();
+
+fn epoch_ms_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn is_point_inside_android_client(x: i32, y: i32) -> bool {
+    let l = ANDROID_RECT_L.load(Ordering::Relaxed);
+    let t = ANDROID_RECT_T.load(Ordering::Relaxed);
+    let r = ANDROID_RECT_R.load(Ordering::Relaxed);
+    let b = ANDROID_RECT_B.load(Ordering::Relaxed);
+    x >= l && x < r && y >= t && y < b
+}
+
+fn map_screen_to_android(sx: i32, sy: i32) -> (i32, i32) {
+    let l = ANDROID_RECT_L.load(Ordering::Relaxed);
+    let t = ANDROID_RECT_T.load(Ordering::Relaxed);
+    let r = ANDROID_RECT_R.load(Ordering::Relaxed);
+    let b = ANDROID_RECT_B.load(Ordering::Relaxed);
+    android_tv::map_client_point_to_android(sx - l, sy - t, r - l, b - t)
+}
+
+fn dispatch_android_cmd(cmd: AndroidInputCmd) {
+    if let Some(tx) = ANDROID_INPUT_TX.get() {
+        let _ = tx.try_send(cmd);
+    }
+}
+
+/// Callback global `WH_MOUSE_LL`: traduce clics, botones laterales, rueda y arrastres sobre Android TV sin bloquear el sistema.
+unsafe extern "system" fn low_level_mouse_proc(
+    n_code: i32,
+    w_param: WPARAM,
+    l_param: LPARAM,
+) -> LRESULT {
+    if n_code >= 0 {
+        let msg = w_param.0 as u32;
+        let ms = *(l_param.0 as *const MSLLHOOKSTRUCT);
+        let fg = ANDROID_FG_ACTIVE.load(Ordering::Relaxed);
+        let inside = fg && is_point_inside_android_client(ms.pt.x, ms.pt.y);
+
+        match msg {
+            WM_LBUTTONDOWN if inside => {
+                LBTN_SWALLOWED.store(true, Ordering::Relaxed);
+                LBTN_DOWN_X.store(ms.pt.x, Ordering::Relaxed);
+                LBTN_DOWN_Y.store(ms.pt.y, Ordering::Relaxed);
+                return LRESULT(1);
+            }
+            WM_LBUTTONUP if LBTN_SWALLOWED.swap(false, Ordering::Relaxed) => {
+                let dx0 = LBTN_DOWN_X.load(Ordering::Relaxed);
+                let dy0 = LBTN_DOWN_Y.load(Ordering::Relaxed);
+                let (ax1, ay1) = map_screen_to_android(dx0, dy0);
+                let (ax2, ay2) = map_screen_to_android(ms.pt.x, ms.pt.y);
+                let dist_sq = (ms.pt.x - dx0).pow(2) + (ms.pt.y - dy0).pow(2);
+                if dist_sq <= 14 * 14 {
+                    dispatch_android_cmd(AndroidInputCmd::MouseTap(ax2, ay2));
+                } else {
+                    dispatch_android_cmd(AndroidInputCmd::MouseSwipe(ax1, ay1, ax2, ay2, 220));
+                }
+                return LRESULT(1);
+            }
+            WM_RBUTTONDOWN if inside => {
+                RBTN_SWALLOWED.store(true, Ordering::Relaxed);
+                return LRESULT(1);
+            }
+            WM_RBUTTONUP if RBTN_SWALLOWED.swap(false, Ordering::Relaxed) => {
+                dispatch_android_cmd(AndroidInputCmd::Key("back"));
+                return LRESULT(1);
+            }
+            WM_MBUTTONDOWN if inside => {
+                MBTN_SWALLOWED.store(true, Ordering::Relaxed);
+                return LRESULT(1);
+            }
+            WM_MBUTTONUP if MBTN_SWALLOWED.swap(false, Ordering::Relaxed) => {
+                dispatch_android_cmd(AndroidInputCmd::Key("android_home"));
+                return LRESULT(1);
+            }
+            WM_XBUTTONDOWN if inside => {
+                XBTN_SWALLOWED.store(true, Ordering::Relaxed);
+                return LRESULT(1);
+            }
+            WM_XBUTTONUP if XBTN_SWALLOWED.swap(false, Ordering::Relaxed) => {
+                let xbtn = ((ms.mouseData >> 16) & 0xFFFF) as u16;
+                if xbtn == 1 {
+                    dispatch_android_cmd(AndroidInputCmd::Key("back"));
+                } else if xbtn == 2 {
+                    dispatch_android_cmd(AndroidInputCmd::Key("fast_forward"));
+                }
+                return LRESULT(1);
+            }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL if inside => {
+                let delta = ((ms.mouseData >> 16) & 0xFFFF) as i16;
+                if delta != 0 {
+                    let now = epoch_ms_now();
+                    let prev = LAST_WHEEL_MS.load(Ordering::Relaxed);
+                    if now.saturating_sub(prev) >= 85 {
+                        LAST_WHEEL_MS.store(now, Ordering::Relaxed);
+                        let shift_down = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+                        let key = if msg == WM_MOUSEHWHEEL || shift_down {
+                            if delta > 0 { "right" } else { "left" }
+                        } else if delta > 0 {
+                            "up"
+                        } else {
+                            "down"
+                        };
+                        dispatch_android_cmd(AndroidInputCmd::Key(key));
+                    }
+                }
+                return LRESULT(1);
+            }
+            _ => {}
+        }
+    }
+    CallNextHookEx(HHOOK::default(), n_code, w_param, l_param)
+}
+
+/// Callback global `WH_KEYBOARD_LL`: agrega atajos rápidos de TV (Esc/Alt+Flechas/Home/Buscar/Play/F12) respetando escritura libre y `Alt+F4`.
+unsafe extern "system" fn low_level_keyboard_proc(
+    n_code: i32,
+    w_param: WPARAM,
+    l_param: LPARAM,
+) -> LRESULT {
+    if n_code >= 0 {
+        let msg = w_param.0 as u32;
+        let kb = *(l_param.0 as *const KBDLLHOOKSTRUCT);
+        let vk = kb.vkCode as usize;
+
+        if msg == WM_KEYUP || msg == WM_SYSKEYUP {
+            if vk < 256 && SWALLOWED_VKS[vk].swap(false, Ordering::Relaxed) {
+                return LRESULT(1);
+            }
+            return CallNextHookEx(HHOOK::default(), n_code, w_param, l_param);
+        }
+
+        if ANDROID_FG_ACTIVE.load(Ordering::Relaxed)
+            && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
+        {
+            let alt_down = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
+            let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
+
+            let cmd: Option<AndroidInputCmd> = if kb.vkCode == VK_ESCAPE.0 as u32
+                || kb.vkCode == VK_BROWSER_BACK.0 as u32
+                || (alt_down && kb.vkCode == VK_LEFT.0 as u32)
+            {
+                Some(AndroidInputCmd::Key("back"))
+            } else if kb.vkCode == VK_BROWSER_FORWARD.0 as u32
+                || (alt_down && kb.vkCode == VK_RIGHT.0 as u32)
+                || kb.vkCode == VK_NEXT.0 as u32
+                || (ctrl_down && kb.vkCode == VK_RIGHT.0 as u32)
+            {
+                Some(AndroidInputCmd::Key("fast_forward"))
+            } else if kb.vkCode == VK_PRIOR.0 as u32
+                || (ctrl_down && kb.vkCode == VK_LEFT.0 as u32)
+            {
+                Some(AndroidInputCmd::Key("rewind"))
+            } else if kb.vkCode == VK_BROWSER_HOME.0 as u32
+                || kb.vkCode == VK_F2.0 as u32
+                || (alt_down && kb.vkCode == VK_HOME.0 as u32)
+            {
+                Some(AndroidInputCmd::Key("android_home"))
+            } else if kb.vkCode == VK_F3.0 as u32 || (ctrl_down && kb.vkCode == 0x46) {
+                Some(AndroidInputCmd::Key("search"))
+            } else if kb.vkCode == VK_APPS.0 as u32
+                || (!alt_down && kb.vkCode == VK_F4.0 as u32)
+            {
+                Some(AndroidInputCmd::Key("menu"))
+            } else if kb.vkCode == VK_MEDIA_PLAY_PAUSE.0 as u32
+                || (ctrl_down && kb.vkCode == VK_SPACE.0 as u32)
+            {
+                Some(AndroidInputCmd::Key("play_pause"))
+            } else if kb.vkCode == VK_MEDIA_NEXT_TRACK.0 as u32 {
+                Some(AndroidInputCmd::Key("next_track"))
+            } else if kb.vkCode == VK_MEDIA_PREV_TRACK.0 as u32 {
+                Some(AndroidInputCmd::Key("prev_track"))
+            } else if kb.vkCode == VK_F12.0 as u32 {
+                Some(AndroidInputCmd::BringWinTvFront)
+            } else {
+                None
+            };
+
+            if let Some(c) = cmd {
+                if vk < 256 {
+                    SWALLOWED_VKS[vk].store(true, Ordering::Relaxed);
+                }
+                dispatch_android_cmd(c);
+                return LRESULT(1);
+            }
+        }
+    }
+    CallNextHookEx(HHOOK::default(), n_code, w_param, l_param)
+}
+
+/// Inicia el trabajador ADB asíncrono y los hooks Win32 (`WH_MOUSE_LL` / `WH_KEYBOARD_LL`) para controlar Android TV con ratón y teclado.
+pub fn start_android_input_bridge(app: AppHandle, config: Arc<Mutex<WinTvConfig>>) {
+    let (tx, rx) = mpsc::sync_channel::<AndroidInputCmd>(64);
+    let _ = ANDROID_INPUT_TX.set(tx);
+
+    // Hilo trabajador separado: ejecuta comandos ADB sin bloquear jamás el hilo de hooks de Windows
+    std::thread::spawn(move || {
+        while let Ok(cmd) = rx.recv() {
+            let sdk_ov = config.lock().unwrap().android_sdk_override.clone();
+            match cmd {
+                AndroidInputCmd::Key(k) => android_tv::send_key(sdk_ov.as_deref(), k),
+                AndroidInputCmd::MouseTap(x, y) => {
+                    android_tv::send_mouse_tap(sdk_ov.as_deref(), x, y)
+                }
+                AndroidInputCmd::MouseSwipe(x1, y1, x2, y2, dur) => {
+                    android_tv::send_mouse_swipe(sdk_ov.as_deref(), x1, y1, x2, y2, dur)
+                }
+                AndroidInputCmd::BringWinTvFront => {
+                    bring_wintv_to_front(&app);
+                    let _ = app.emit("remote-nav", "home");
+                }
+            }
+        }
+    });
+
+    // Hilo dedicado con cola de mensajes Windows (GetMessageW) exigida por hooks *_LL
+    std::thread::spawn(move || unsafe {
+        let _mouse_hook = SetWindowsHookExW(
+            WH_MOUSE_LL,
+            Some(low_level_mouse_proc),
+            HMODULE(std::ptr::null_mut()),
+            0,
+        );
+        let _kbd_hook = SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(low_level_keyboard_proc),
+            HMODULE(std::ptr::null_mut()),
+            0,
+        );
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, HWND(std::ptr::null_mut()), 0, 0).as_bool() {}
     });
 }

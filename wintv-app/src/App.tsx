@@ -491,7 +491,7 @@ export default function App() {
             <Tv size={20} color="#fff" />
           </div>
           <span>WinTV</span>
-          <span className="tv-brand-ver">v{data?.version || "2.2.0"}</span>
+          <span className="tv-brand-ver">v{data?.version || "2.3.0"}</span>
         </div>
 
         <nav className="tv-nav" aria-label="Menú principal">
@@ -1182,6 +1182,10 @@ export default function App() {
                 </button>
               </div>
 
+              <div className="field-hint" style={{ marginTop: 14, lineHeight: 1.5 }}>
+                <strong>Teclado y Ratón en Android TV:</strong> Clic izquierdo = Seleccionar · Clic derecho / Esc / Alt+← = Atrás · Botón lateral / Alt+→ = Avanzar · Rueda = Desplazar · Clic central / F2 = Home TV · F11 = Ventana · F12 = Volver a WinTV
+              </div>
+
               {(!androidReady || !androidStatus?.scrcpy_found) && (
                 <div style={{ marginTop: 16 }}>
                   <p>
@@ -1373,7 +1377,7 @@ export default function App() {
         {tab === "settings" && (
           <div className="panel-grid">
             <div className="panel">
-              <h2>Sistema, Mando y Pantalla (WinTV v{data?.version || "2.2.0"})</h2>
+              <h2>Sistema, Mando y Pantalla (WinTV v{data?.version || "2.3.0"})</h2>
 
               <h3>Diagnóstico rápido de tu equipo</h3>
               <div className="btn-row" style={{ marginBottom: 14 }}>
