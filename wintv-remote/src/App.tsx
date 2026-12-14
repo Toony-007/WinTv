@@ -30,6 +30,7 @@ import { Html5Qrcode } from "html5-qrcode";
 import { ControllerSkin, GamepadView } from "./components/GamepadView";
 
 type Tab = "tv" | "pad" | "gamepad" | "apps";
+type ControlView = "android" | "wintv";
 type CatalogFilter = "all" | "streaming" | "games" | "android";
 type TargetMode = "auto" | "android" | "wintv";
 
@@ -63,6 +64,7 @@ function normalizeBaseUrl(raw: string): string {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("tv");
+  const [controlView, setControlView] = useState<ControlView>("android");
   const [target, setTarget] = useState<TargetMode>("auto");
   const [serverInput, setServerInput] = useState<string>(
     () => localStorage.getItem(STORAGE_KEY) || ""
@@ -92,10 +94,11 @@ export default function App() {
   }, []);
 
   const sendCmd = useCallback(
-    (payload: Record<string, unknown>) => {
+    (payload: Record<string, unknown>, explicitTarget?: "android" | "wintv") => {
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        const enriched = target === "auto" ? payload : { ...payload, target };
+        const finalTarget = explicitTarget ?? (target === "auto" ? undefined : target);
+        const enriched = finalTarget ? { ...payload, target: finalTarget } : payload;
         ws.send(JSON.stringify(enriched));
       }
     },
@@ -254,19 +257,19 @@ export default function App() {
     };
   }, [scanning, connectTo, vibe]);
 
-  const dpad = (action: string) => {
+  const dpad = (action: string, explicitTarget?: "android" | "wintv") => {
     vibe();
-    sendCmd({ type: "dpad", action });
+    sendCmd({ type: "dpad", action }, explicitTarget);
   };
 
-  const media = (action: string) => {
+  const media = (action: string, explicitTarget?: "android" | "wintv") => {
     vibe();
-    sendCmd({ type: "media", action });
+    sendCmd({ type: "media", action }, explicitTarget);
   };
 
-  const winAction = (action: string) => {
+  const winAction = (action: string, explicitTarget?: "android" | "wintv") => {
     vibe();
-    sendCmd({ type: "window", action });
+    sendCmd({ type: "window", action }, explicitTarget);
   };
 
   const launch = (kind: string, id: string) => {
@@ -336,12 +339,14 @@ export default function App() {
           <div className="brand">
             <Tv size={19} color="#38bdf8" />
             <span>WinTV</span>
-            <span className="brand-ver">v1.2</span>
+            <span className="brand-ver">v1.4</span>
           </div>
           <div className="topbar-right">
-            <button className="target-pill" onClick={cycleTarget} title="Cambiar destino de control">
-              {target === "auto" ? "Auto" : target === "android" ? "Android TV" : "WinTV"}
-            </button>
+            {tab !== "tv" && tab !== "apps" && (
+              <button className="target-pill" onClick={cycleTarget} title="Cambiar destino de control">
+                {target === "auto" ? "Auto" : target === "android" ? "Android TV" : "WinTV"}
+              </button>
+            )}
             <button
               className={`status-chip ${connected ? "ok" : "off"}`}
               onClick={() => setShowConnectModal(true)}
@@ -363,113 +368,255 @@ export default function App() {
       <main className={`main-area ${landscape ? "no-pad" : ""}`}>
         {tab === "tv" && (
           <div className="tv-remote-layout">
-            {/* Row 1: Ecosystem Navigation */}
-            <div className="grid-3">
-              <button className="btn emerald" onClick={() => dpad("android_home")}>
-                <Home size={15} /> Home TV
-              </button>
-              <button className="btn" onClick={() => dpad("recents")}>
-                <Layers size={15} /> Recientes
-              </button>
-              <button className="btn primary" onClick={() => dpad("home")}>
-                <Tv size={15} /> WinTV
-              </button>
-            </div>
-
-            {/* Row 2: Centered Circular Smart TV Wheel */}
-            <div className="tv-wheel-wrap">
-              <div className="tv-wheel">
-                <div />
-                <button className="wheel-dir" onClick={() => dpad("up")}>
-                  ▲
-                </button>
-                <div />
-                <button className="wheel-dir" onClick={() => dpad("left")}>
-                  ◀
-                </button>
-                <button className="wheel-ok" onClick={() => dpad("ok")}>
-                  OK
-                </button>
-                <button className="wheel-dir" onClick={() => dpad("right")}>
-                  ▶
-                </button>
-                <div />
-                <button className="wheel-dir" onClick={() => dpad("down")}>
-                  ▼
-                </button>
-                <div />
-              </div>
-            </div>
-
-            {/* Row 3: Smart TV Utility Keys */}
-            <div className="grid-4">
-              <button className="btn" onClick={() => dpad("back")}>
-                <Undo2 size={15} /> Atrás
-              </button>
-              <button className="btn" onClick={() => dpad("search")}>
-                <Search size={15} /> Buscar
-              </button>
-              <button className="btn" onClick={() => dpad("menu")}>
-                <Menu size={15} /> Menú
-              </button>
-              <button className="btn" onClick={() => media("captions")}>
-                <Captions size={15} /> CC
-              </button>
-            </div>
-
-            {/* Row 4: Media Playback */}
-            <div className="grid-3">
-              <button className="btn" onClick={() => media("rewind")}>
-                <Rewind size={15} /> -10s
-              </button>
-              <button className="btn" onClick={() => media("play_pause")}>
-                <Play size={15} /> Play/Pausa
-              </button>
-              <button className="btn" onClick={() => media("fast_forward")}>
-                <FastForward size={15} /> +10s
-              </button>
-            </div>
-
-            {/* Row 5: Volume & Android Audio Boost */}
-            <div className="grid-4">
-              <button className="btn" onClick={() => media("vol_down")}>
-                <Volume1 size={15} /> -
-              </button>
-              <button className="btn" onClick={() => media("mute")}>
-                <VolumeX size={15} />
-              </button>
-              <button className="btn" onClick={() => media("vol_up")}>
-                <Volume2 size={15} /> +
-              </button>
+            {/* Segmented View Switcher: Android TV vs WinTV PC */}
+            <div className="control-segment">
               <button
-                className="btn primary"
+                className={`segment-btn ${controlView === "android" ? "active-android" : ""}`}
                 onClick={() => {
-                  vibe(18);
-                  sendCmd({ type: "boost_android_audio" });
+                  vibe(10);
+                  setControlView("android");
                 }}
               >
-                <Sparkles size={14} /> 100%
+                <Sparkles size={15} /> Android TV
+              </button>
+              <button
+                className={`segment-btn ${controlView === "wintv" ? "active-wintv" : ""}`}
+                onClick={() => {
+                  vibe(10);
+                  setControlView("wintv");
+                }}
+              >
+                <Monitor size={15} /> WinTV PC
               </button>
             </div>
 
-            {/* Row 6: Windows Multi-Monitor & Quick Launch */}
-            <div className="grid-4">
-              <button className="btn" onClick={() => winAction("toggle_f11")}>
-                <Maximize2 size={14} /> F11
-              </button>
-              <button className="btn" onClick={() => winAction("next_monitor")}>
-                <Monitor size={14} /> Pantalla
-              </button>
-              <button
-                className="btn"
-                onClick={() => launch("play_store", "com.android.vending")}
-              >
-                Store
-              </button>
-              <button className="btn" onClick={() => winAction("minimize")}>
-                <Minus size={14} /> Min
-              </button>
-            </div>
+            {controlView === "android" ? (
+              <>
+                <div className="grid-3">
+                  <button className="btn emerald" onClick={() => dpad("android_home", "android")}>
+                    <Home size={15} /> Home TV
+                  </button>
+                  <button className="btn" onClick={() => dpad("recents", "android")}>
+                    <Layers size={15} /> Recientes
+                  </button>
+                  <button className="btn teal" onClick={() => dpad("android_settings", "android")}>
+                    <Settings size={15} /> Ajustes TV
+                  </button>
+                </div>
+
+                <div className="tv-wheel-wrap">
+                  <div className="tv-wheel theme-android">
+                    <div />
+                    <button className="wheel-dir" onClick={() => dpad("up", "android")}>
+                      ▲
+                    </button>
+                    <div />
+                    <button className="wheel-dir" onClick={() => dpad("left", "android")}>
+                      ◀
+                    </button>
+                    <button className="wheel-ok" onClick={() => dpad("ok", "android")}>
+                      OK
+                    </button>
+                    <button className="wheel-dir" onClick={() => dpad("right", "android")}>
+                      ▶
+                    </button>
+                    <div />
+                    <button className="wheel-dir" onClick={() => dpad("down", "android")}>
+                      ▼
+                    </button>
+                    <div />
+                  </div>
+                </div>
+
+                <div className="grid-4">
+                  <button className="btn" onClick={() => dpad("back", "android")}>
+                    <Undo2 size={15} /> Atrás
+                  </button>
+                  <button className="btn" onClick={() => dpad("search", "android")}>
+                    <Search size={15} /> Buscar
+                  </button>
+                  <button className="btn" onClick={() => dpad("menu", "android")}>
+                    <Menu size={15} /> Menú
+                  </button>
+                  <button className="btn" onClick={() => media("captions", "android")}>
+                    <Captions size={15} /> CC
+                  </button>
+                </div>
+
+                <div className="grid-3">
+                  <button className="btn" onClick={() => media("rewind", "android")}>
+                    <Rewind size={15} /> -10s
+                  </button>
+                  <button className="btn" onClick={() => media("play_pause", "android")}>
+                    <Play size={15} /> Play/Pausa
+                  </button>
+                  <button className="btn" onClick={() => media("fast_forward", "android")}>
+                    <FastForward size={15} /> +10s
+                  </button>
+                </div>
+
+                <div className="audio-panel">
+                  <div className="audio-group">
+                    <span className="audio-label">Audio Android TV</span>
+                    <div className="grid-4">
+                      <button className="btn compact" onClick={() => media("vol_down", "android")}>
+                        <Volume1 size={14} /> -
+                      </button>
+                      <button className="btn compact" onClick={() => media("mute", "android")}>
+                        <VolumeX size={14} /> Mute
+                      </button>
+                      <button className="btn compact" onClick={() => media("vol_up", "android")}>
+                        <Volume2 size={14} /> +
+                      </button>
+                      <button
+                        className="btn compact emerald"
+                        onClick={() => {
+                          vibe(18);
+                          sendCmd({ type: "boost_android_audio" });
+                        }}
+                      >
+                        100%
+                      </button>
+                    </div>
+                  </div>
+                  <div className="audio-group">
+                    <span className="audio-label">Volumen Windows (PC)</span>
+                    <div className="grid-3">
+                      <button className="btn compact" onClick={() => media("vol_down", "wintv")}>
+                        <Volume1 size={14} /> PC -
+                      </button>
+                      <button className="btn compact" onClick={() => media("mute", "wintv")}>
+                        <VolumeX size={14} /> PC Mute
+                      </button>
+                      <button className="btn compact" onClick={() => media("vol_up", "wintv")}>
+                        <Volume2 size={14} /> PC +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid-4">
+                  <button
+                    className="btn compact"
+                    onClick={() => launch("play_store", "com.android.vending")}
+                  >
+                    Play Store
+                  </button>
+                  <button className="btn compact" onClick={() => winAction("toggle_f11", "android")}>
+                    <Maximize2 size={13} /> F11
+                  </button>
+                  <button className="btn compact" onClick={() => winAction("next_monitor", "android")}>
+                    <Monitor size={13} /> Pantalla
+                  </button>
+                  <button className="btn compact" onClick={() => winAction("minimize", "android")}>
+                    <Minus size={13} /> Min
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid-3">
+                  <button className="btn primary" onClick={() => dpad("home", "wintv")}>
+                    <Tv size={15} /> Inicio WinTV
+                  </button>
+                  <button className="btn" onClick={() => dpad("tab_left", "wintv")}>
+                    ◀ Pestaña
+                  </button>
+                  <button className="btn" onClick={() => dpad("tab_right", "wintv")}>
+                    Pestaña ▶
+                  </button>
+                </div>
+
+                <div className="tv-wheel-wrap">
+                  <div className="tv-wheel theme-wintv">
+                    <div />
+                    <button className="wheel-dir" onClick={() => dpad("up", "wintv")}>
+                      ▲
+                    </button>
+                    <div />
+                    <button className="wheel-dir" onClick={() => dpad("left", "wintv")}>
+                      ◀
+                    </button>
+                    <button className="wheel-ok" onClick={() => dpad("ok", "wintv")}>
+                      OK
+                    </button>
+                    <button className="wheel-dir" onClick={() => dpad("right", "wintv")}>
+                      ▶
+                    </button>
+                    <div />
+                    <button className="wheel-dir" onClick={() => dpad("down", "wintv")}>
+                      ▼
+                    </button>
+                    <div />
+                  </div>
+                </div>
+
+                <div className="grid-4">
+                  <button className="btn" onClick={() => dpad("back", "wintv")}>
+                    <Undo2 size={15} /> Atrás
+                  </button>
+                  <button className="btn" onClick={() => dpad("menu", "wintv")}>
+                    <Menu size={15} /> Menú
+                  </button>
+                  <button className="btn" onClick={() => media("play_pause", "wintv")}>
+                    <Play size={15} /> Play
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      vibe();
+                      sendCmd({ type: "toggle_air_mouse" });
+                    }}
+                  >
+                    <MousePointer2 size={14} /> Ratón
+                  </button>
+                </div>
+
+                <div className="audio-panel">
+                  <div className="audio-group">
+                    <span className="audio-label">Volumen Windows (PC)</span>
+                    <div className="grid-3">
+                      <button className="btn compact" onClick={() => media("vol_down", "wintv")}>
+                        <Volume1 size={14} /> Vol -
+                      </button>
+                      <button className="btn compact" onClick={() => media("mute", "wintv")}>
+                        <VolumeX size={14} /> Mute
+                      </button>
+                      <button className="btn compact" onClick={() => media("vol_up", "wintv")}>
+                        <Volume2 size={14} /> Vol +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid-3">
+                  <button className="btn" onClick={() => winAction("toggle_f11", "wintv")}>
+                    <Maximize2 size={14} /> F11 Ventana
+                  </button>
+                  <button className="btn" onClick={() => winAction("next_monitor", "wintv")}>
+                    <Monitor size={14} /> Pantalla
+                  </button>
+                  <button className="btn" onClick={() => winAction("minimize", "wintv")}>
+                    <Minus size={14} /> Minimizar
+                  </button>
+                </div>
+
+                <div className="grid-3">
+                  <button className="btn emerald" onClick={() => launch("android_tv", "start")}>
+                    Android TV
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() => launch("play_store", "com.android.vending")}
+                  >
+                    Play Store
+                  </button>
+                  <button className="btn" onClick={() => launch("streaming", "yt-tv")}>
+                    YouTube TV
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 

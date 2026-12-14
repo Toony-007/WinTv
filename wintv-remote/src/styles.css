@@ -133,9 +133,70 @@ input {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-evenly;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
   min-height: 100%;
+}
+
+.control-segment {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.segment-btn {
+  border: none;
+  border-radius: 10px;
+  padding: 9px 10px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.segment-btn.active-android {
+  background: linear-gradient(135deg, #059669, #047857);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.35);
+}
+
+.segment-btn.active-wintv {
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.35);
+}
+
+.audio-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.audio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.audio-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  padding-left: 2px;
 }
 
 .bottom-nav {
@@ -198,6 +259,17 @@ input {
   border-color: #34d399;
 }
 
+.btn.teal {
+  background: linear-gradient(135deg, #0f766e, #0d9488);
+  border-color: #2dd4bf;
+}
+
+.btn.compact {
+  padding: 9px 6px;
+  font-size: 12px;
+  border-radius: 11px;
+}
+
 /* Circular Apple/Google TV wheel */
 .tv-wheel-wrap {
   display: flex;
@@ -208,8 +280,8 @@ input {
 
 .tv-wheel {
   position: relative;
-  width: 264px;
-  height: 264px;
+  width: 214px;
+  height: 214px;
   border-radius: 999px;
   background: radial-gradient(circle at 30% 25%, #1e293b, #0c1324);
   border: 1px solid rgba(148, 163, 184, 0.28);
@@ -217,7 +289,15 @@ input {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
-  padding: 14px;
+  padding: 12px;
+}
+
+@media (max-height: 760px) {
+  .tv-wheel {
+    width: 192px;
+    height: 192px;
+    padding: 10px;
+  }
 }
 
 .wheel-dir {
@@ -241,9 +321,21 @@ input {
   border-radius: 999px;
   background: linear-gradient(135deg, #0284c7, #2563eb);
   color: #fff;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
   box-shadow: 0 8px 26px rgba(2, 132, 199, 0.5);
+}
+
+.tv-wheel.theme-android .wheel-ok {
+  border-color: #34d399;
+  background: linear-gradient(135deg, #059669, #047857);
+  box-shadow: 0 8px 24px rgba(5, 150, 105, 0.45);
+}
+
+.tv-wheel.theme-wintv .wheel-ok {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.45);
 }
 
 .wheel-ok:active {

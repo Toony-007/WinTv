@@ -29,7 +29,7 @@ fn default_audio_mode() -> String {
 }
 
 fn default_audio_level() -> u8 {
-    11
+    15
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,8 +177,16 @@ pub fn load_config() -> WinTvConfig {
             if cfg.streaming_apps.is_empty() {
                 cfg.streaming_apps = default_streaming_apps();
             }
+            let mut dirty = false;
             if cfg.android_audio_mode == "clean_48k" || cfg.android_audio_mode.is_empty() {
                 cfg.android_audio_mode = default_audio_mode();
+                dirty = true;
+            }
+            if cfg.android_audio_level < 15 {
+                cfg.android_audio_level = default_audio_level();
+                dirty = true;
+            }
+            if dirty {
                 let _ = save_config(&cfg);
             }
             return cfg;

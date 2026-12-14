@@ -715,7 +715,10 @@ fn boost_windows_emulator_session_volume(emu_pid: u32) {
                                         if !match_pid {
                                             if let Ok(sid) = ctrl2.GetSessionIdentifier() {
                                                 let s = sid.to_string().unwrap_or_default().to_lowercase();
-                                                if s.contains("qemu-system") || s.contains("emulator") {
+                                                if s.contains("qemu-system")
+                                                    || s.contains("emulator")
+                                                    || s.contains("scrcpy")
+                                                {
                                                     match_pid = true;
                                                 }
                                             }
@@ -740,11 +743,23 @@ fn boost_windows_emulator_session_volume(emu_pid: u32) {
     }
 }
 
-pub fn calibrate_android_audio(override_path: Option<&str>, target_level: u8) -> Result<String, String> {
-    let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
-    let level = target_level.clamp(1, 15);
+fn parse_android_music_volume(output: &str) -> Option<u8> {
+    for line in output.lines() {
+        if let Some(pos) = line.find("volume is ") {
+            let rest = line[pos + "volume is ".len()..].trim_start();
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(v) = digits.parse::<u8>() {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
 
-    // 1. Ensure Windows CoreAudio per-app session for qemu-system / emulator is unmuted at 100%
+pub fn set_android_volume_max(override_path: Option<&str>) -> Result<String, String> {
+    let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
+
+    // 1. Ensure Windows CoreAudio per-app session for emulator / scrcpy is unmuted at 100%
     let wins = enumerate_visible_windows();
     if let Some((_, emu_pid)) = find_main_emulator_window(&wins) {
         boost_windows_emulator_session_volume(emu_pid);
@@ -753,37 +768,43 @@ pub fn calibrate_android_audio(override_path: Option<&str>, target_level: u8) ->
     }
 
     if active_emulator_serial(&sdk).is_none() {
-        return Ok("Sesión de audio Windows calibrada al 100%.".into());
+        return Ok("Sesión de audio Windows al 100%.".into());
     }
 
     // 2. Restore clean stereo HAL output (no surround downmix) & disable clicky touch sounds
     let _ = run_adb(&sdk, &["shell", "settings", "put", "global", "encoded_surround_output", "0"]);
     let _ = run_adb(&sdk, &["shell", "settings", "put", "system", "sound_effects_enabled", "0"]);
 
-    // 3. Reset STREAM_MUSIC to 0 (15x KEYCODE_VOLUME_DOWN=25), then raise to clean non-clipping target_level (KEYCODE_VOLUME_UP=24)
-    let mut down_args: Vec<&str> = vec!["shell", "input", "keyevent"];
-    down_args.extend(std::iter::repeat("25").take(15));
-    let _ = run_adb(&sdk, &down_args);
+    // 3. Query current STREAM_MUSIC level and raise directly to 15/15 without ever dropping to 0
+    let cur = run_adb(&sdk, &["shell", "cmd", "media_session", "volume", "--stream", "3", "--get"])
+        .ok()
+        .and_then(|out| parse_android_music_volume(&out));
 
-    let mut up_args: Vec<&str> = vec!["shell", "input", "keyevent"];
-    up_args.extend(std::iter::repeat("24").take(level as usize));
-    let _ = run_adb(&sdk, &up_args);
-
-    let mut reported = format!("{}/15", level);
-    if let Ok(out) = run_adb(&sdk, &["shell", "cmd", "media_session", "volume", "--stream", "3", "--get"]) {
-        if let Some(line) = out.lines().find(|l| l.contains("volume is")) {
-            reported = line.trim().to_string();
+    if let Some(c) = cur {
+        if c >= 15 {
+            return Ok("Volumen Android TV al 100% (15/15).".into());
         }
     }
 
-    Ok(format!("Audio calibrado sin estática ({}).", reported))
+    let steps = cur.map(|c| 15u8.saturating_sub(c)).unwrap_or(15) as usize;
+    if steps > 0 {
+        let mut up_args: Vec<&str> = vec!["shell", "input", "keyevent"];
+        up_args.extend(std::iter::repeat("24").take(steps));
+        let _ = run_adb(&sdk, &up_args);
+    }
+
+    Ok("Volumen Android TV al 100% (15/15).".into())
+}
+
+pub fn calibrate_android_audio(override_path: Option<&str>, _target_level: u8) -> Result<String, String> {
+    set_android_volume_max(override_path)
 }
 
 pub fn start_emulator(
     override_path: Option<&str>,
     avd_name: &str,
     audio_mode: &str,
-    audio_level: u8,
+    _audio_level: u8,
 ) -> Result<String, String> {
     let wins = enumerate_visible_windows();
     if let Some((hwnd, emu_pid)) = find_main_emulator_window(&wins) {
@@ -889,15 +910,17 @@ pub fn start_emulator(
                     if prop.trim() == "1" {
                         calibrated = true;
                         let sdk_str = sdk_clone.to_string_lossy().to_string();
-                        let _ = calibrate_android_audio(Some(&sdk_str), audio_level);
                         if use_wasapi_bridge {
-                            std::thread::sleep(Duration::from_millis(600));
+                            std::thread::sleep(Duration::from_millis(500));
                             let _ = start_scrcpy_audio(Some(&sdk_str));
                         }
-                        std::thread::sleep(Duration::from_millis(2500));
-                        let _ = calibrate_android_audio(Some(&sdk_str), audio_level);
-                        if use_wasapi_bridge && !is_audio_bridge_active() {
-                            let _ = start_scrcpy_audio(Some(&sdk_str));
+                        let _ = set_android_volume_max(Some(&sdk_str));
+                        if use_wasapi_bridge {
+                            std::thread::sleep(Duration::from_millis(2000));
+                            if !is_audio_bridge_active() {
+                                let _ = start_scrcpy_audio(Some(&sdk_str));
+                            }
+                            boost_windows_emulator_session_volume(0);
                         }
                     }
                 }
@@ -950,6 +973,23 @@ pub fn open_android_home(override_path: Option<&str>) -> Result<String, String> 
         ],
     );
     Ok("Inicio de Google TV abierto.".into())
+}
+
+pub fn open_android_settings(override_path: Option<&str>) -> Result<String, String> {
+    let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
+    let wins = enumerate_visible_windows();
+    if let Some((hwnd, pid)) = find_main_emulator_window(&wins) {
+        hide_emulator_sidebars(&wins, pid, hwnd);
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+    let _ = run_adb(
+        &sdk,
+        &["shell", "am", "start", "-a", "android.settings.SETTINGS"],
+    );
+    Ok("Configuración de Android TV abierta.".into())
 }
 
 fn friendly_package_name(pkg: &str) -> String {

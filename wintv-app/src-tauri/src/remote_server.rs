@@ -243,6 +243,13 @@ fn dispatch_cmd(st: &AppState, cmd: RemoteCmd) {
                 });
                 return;
             }
+            if action == "android_settings" {
+                let sdk = sdk_ov.clone();
+                std::thread::spawn(move || {
+                    let _ = android_tv::open_android_settings(sdk.as_deref());
+                });
+                return;
+            }
             if route_is_android(st, target.as_deref()) {
                 let sdk = sdk_ov.clone();
                 std::thread::spawn(move || {
@@ -276,9 +283,16 @@ fn dispatch_cmd(st: &AppState, cmd: RemoteCmd) {
             input_win::mouse_scroll((dy * 3.0).round() as i32);
         }
         RemoteCmd::Media { action, target } => {
-            // Volume controls always adjust Windows output; playback/subtitles route to Android TV when active
+            // Volume keys support independent Android TV vs Windows (PC) targeting
             if matches!(action.as_str(), "vol_up" | "vol_down" | "mute") {
-                input_win::send_key_action(&action);
+                if target.as_deref() == Some("android") {
+                    let sdk = sdk_ov.clone();
+                    std::thread::spawn(move || {
+                        android_tv::send_key(sdk.as_deref(), &action);
+                    });
+                } else {
+                    input_win::send_key_action(&action);
+                }
             } else if route_is_android(st, target.as_deref())
                 || matches!(action.as_str(), "captions" | "rewind" | "fast_forward" | "search" | "recents")
             {
@@ -324,12 +338,9 @@ fn dispatch_cmd(st: &AppState, cmd: RemoteCmd) {
             }
         }
         RemoteCmd::BoostAndroidAudio => {
-            let (sdk, level) = {
-                let cfg = st.config.lock().unwrap();
-                (cfg.android_sdk_override.clone(), cfg.android_audio_level)
-            };
+            let sdk = sdk_ov.clone();
             std::thread::spawn(move || {
-                let _ = android_tv::calibrate_android_audio(sdk.as_deref(), level);
+                let _ = android_tv::set_android_volume_max(sdk.as_deref());
             });
         }
         RemoteCmd::ToggleAirMouse => {
@@ -379,9 +390,16 @@ const WEB_REMOTE_HTML: &str = r#"<!doctype html>
   .dpad{width:236px;height:236px;margin:4px auto;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:8px}
   .btn{background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:14px;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:12px 8px}
   .btn:active{background:#0284c7;transform:scale(.96)}
+  .btn.emerald{background:#047857;border-color:#34d399}
+  .btn.primary{background:#0284c7;border-color:#38bdf8}
   .ok{background:#0284c7;border-color:#38bdf8;border-radius:999px;font-size:17px}
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#0f172a;padding:4px;border-radius:14px;border:1px solid #1e293b}
+  .seg button{padding:9px;border:none;border-radius:10px;background:transparent;color:#94a3b8;font-weight:700;font-size:13px;cursor:pointer}
+  .seg button.active-a{background:#059669;color:#fff}
+  .seg button.active-w{background:#0284c7;color:#fff}
   .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .row4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .lbl{font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;display:block}
   .pad{flex:1;min-height:220px;background:#0f172a;border:1px solid #334155;border-radius:18px;display:flex;align-items:center;justify-content:center;color:#64748b;touch-action:none}
   .textbar{display:flex;gap:8px}
   input{flex:1;padding:12px;border-radius:12px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:15px}
@@ -392,37 +410,84 @@ const WEB_REMOTE_HTML: &str = r#"<!doctype html>
 </head>
 <body>
 <header>
-  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v1.2</span></div>
+  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v1.4</span></div>
   <span id="status" class="badge off">Conectando...</span>
 </header>
 <main>
   <section id="view-dpad" style="display:flex;flex-direction:column;gap:10px;flex:1;justify-content:space-evenly">
-    <div class="row">
-      <button class="btn" onclick="dpad('android_home')">🏠 Home TV</button>
-      <button class="btn" onclick="dpad('recents')">⊞ Recientes</button>
-      <button class="btn" onclick="dpad('home')">📺 WinTV</button>
+    <div class="seg">
+      <button id="seg-android" class="active-a" onclick="setCtrl('android')">Android TV</button>
+      <button id="seg-wintv" onclick="setCtrl('wintv')">WinTV PC</button>
     </div>
-    <div class="dpad">
-      <div></div><button class="btn" onclick="dpad('up')">▲</button><div></div>
-      <button class="btn" onclick="dpad('left')">◀</button><button class="btn ok" onclick="dpad('ok')">OK</button><button class="btn" onclick="dpad('right')">▶</button>
-      <div></div><button class="btn" onclick="dpad('down')">▼</button><div></div>
+    <div id="ctrl-android" style="display:flex;flex-direction:column;gap:10px;flex:1;justify-content:space-evenly">
+      <div class="row">
+        <button class="btn emerald" onclick="dpad('android_home','android')">🏠 Home TV</button>
+        <button class="btn" onclick="dpad('recents','android')">⊞ Recientes</button>
+        <button class="btn" onclick="dpad('android_settings','android')">⚙ Ajustes TV</button>
+      </div>
+      <div class="dpad">
+        <div></div><button class="btn" onclick="dpad('up','android')">▲</button><div></div>
+        <button class="btn" onclick="dpad('left','android')">◀</button><button class="btn ok" style="background:#059669;border-color:#34d399" onclick="dpad('ok','android')">OK</button><button class="btn" onclick="dpad('right','android')">▶</button>
+        <div></div><button class="btn" onclick="dpad('down','android')">▼</button><div></div>
+      </div>
+      <div class="row4">
+        <button class="btn" onclick="dpad('back','android')">↩ Atrás</button>
+        <button class="btn" onclick="dpad('search','android')">🔍 Buscar</button>
+        <button class="btn" onclick="dpad('menu','android')">☰ Menú</button>
+        <button class="btn" onclick="media('captions','android')">CC</button>
+      </div>
+      <div>
+        <span class="lbl">Audio Android TV</span>
+        <div class="row4">
+          <button class="btn" onclick="media('vol_down','android')">🔉 -</button>
+          <button class="btn" onclick="media('mute','android')">🔇 Mute</button>
+          <button class="btn" onclick="media('vol_up','android')">🔊 +</button>
+          <button class="btn emerald" onclick="send({type:'boost_android_audio'})">100%</button>
+        </div>
+      </div>
+      <div>
+        <span class="lbl">Volumen Windows (PC)</span>
+        <div class="row">
+          <button class="btn" onclick="media('vol_down','wintv')">PC 🔉 -</button>
+          <button class="btn" onclick="media('mute','wintv')">PC 🔇</button>
+          <button class="btn" onclick="media('vol_up','wintv')">PC 🔊 +</button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="send({type:'window',action:'toggle_f11',target:'android'})">F11 TV</button>
+        <button class="btn" onclick="send({type:'window',action:'next_monitor',target:'android'})">🖥 Pantalla</button>
+        <button class="btn" onclick="launch('play_store','com.android.vending')">Play Store</button>
+      </div>
     </div>
-    <div class="row4">
-      <button class="btn" onclick="dpad('back')">↩ Atrás</button>
-      <button class="btn" onclick="dpad('search')">🔍 Buscar</button>
-      <button class="btn" onclick="dpad('menu')">☰ Menú</button>
-      <button class="btn" onclick="media('captions')">CC</button>
-    </div>
-    <div class="row4">
-      <button class="btn" onclick="media('vol_down')">🔉 -</button>
-      <button class="btn" onclick="media('play_pause')">⏯</button>
-      <button class="btn" onclick="media('vol_up')">🔊 +</button>
-      <button class="btn" onclick="send({type:'boost_android_audio'})">⚡ 100%</button>
-    </div>
-    <div class="row">
-      <button class="btn" onclick="send({type:'window',action:'toggle_f11'})">F11 Ventana</button>
-      <button class="btn" onclick="send({type:'window',action:'next_monitor'})">🖥️ Pantalla</button>
-      <button class="btn" onclick="launch('play_store','com.android.vending')">Play Store</button>
+    <div id="ctrl-wintv" style="display:none;flex-direction:column;gap:10px;flex:1;justify-content:space-evenly">
+      <div class="row">
+        <button class="btn primary" onclick="dpad('home','wintv')">📺 WinTV</button>
+        <button class="btn" onclick="dpad('tab_left','wintv')">◀ Pestaña</button>
+        <button class="btn" onclick="dpad('tab_right','wintv')">Pestaña ▶</button>
+      </div>
+      <div class="dpad">
+        <div></div><button class="btn" onclick="dpad('up','wintv')">▲</button><div></div>
+        <button class="btn" onclick="dpad('left','wintv')">◀</button><button class="btn ok" onclick="dpad('ok','wintv')">OK</button><button class="btn" onclick="dpad('right','wintv')">▶</button>
+        <div></div><button class="btn" onclick="dpad('down','wintv')">▼</button><div></div>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="dpad('back','wintv')">↩ Atrás</button>
+        <button class="btn" onclick="media('play_pause','wintv')">⏯ Play</button>
+        <button class="btn" onclick="send({type:'toggle_air_mouse'})">Air-Mouse</button>
+      </div>
+      <div>
+        <span class="lbl">Volumen Windows (PC)</span>
+        <div class="row">
+          <button class="btn" onclick="media('vol_down','wintv')">🔉 -</button>
+          <button class="btn" onclick="media('mute','wintv')">🔇 Mute</button>
+          <button class="btn" onclick="media('vol_up','wintv')">🔊 +</button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="send({type:'window',action:'toggle_f11',target:'wintv'})">F11 Ventana</button>
+        <button class="btn" onclick="send({type:'window',action:'next_monitor',target:'wintv'})">🖥 Pantalla</button>
+        <button class="btn" onclick="launch('android_tv','start')">Android TV</button>
+      </div>
     </div>
   </section>
   <section id="view-pad" class="hidden" style="display:flex;flex-direction:column;gap:12px;height:100%">
@@ -456,8 +521,14 @@ function connect(){
   ws.onclose=()=>{st.textContent='Reconectando...';st.className='badge off';setTimeout(connect,1500)};
 }
 function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o));if(navigator.vibrate)navigator.vibrate(12)}
-function dpad(a){send({type:'dpad',action:a})}
-function media(a){send({type:'media',action:a})}
+function dpad(a,t){send(t?{type:'dpad',action:a,target:t}:{type:'dpad',action:a})}
+function media(a,t){send(t?{type:'media',action:a,target:t}:{type:'media',action:a})}
+function setCtrl(m){
+  document.getElementById('ctrl-android').style.display=(m==='android')?'flex':'none';
+  document.getElementById('ctrl-wintv').style.display=(m==='wintv')?'flex':'none';
+  document.getElementById('seg-android').className=(m==='android')?'active-a':'';
+  document.getElementById('seg-wintv').className=(m==='wintv')?'active-w':'';
+}
 function clickBtn(b){send({type:'mouse_click',button:b})}
 function launch(k,i){send({type:'launch',kind:k,id:i})}
 function sendText(){const el=document.getElementById('txt');if(el.value){send({type:'text',value:el.value});el.value=''}}

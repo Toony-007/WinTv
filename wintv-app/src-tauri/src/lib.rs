@@ -285,47 +285,51 @@ fn android_home(state: State<ManagedState>) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn android_settings(state: State<ManagedState>) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap();
+    android_tv::open_android_settings(cfg.android_sdk_override.as_deref())
+}
+
+#[tauri::command]
 fn android_boost_audio(state: State<ManagedState>) -> Result<String, String> {
     let cfg = state.config.lock().unwrap();
-    android_tv::calibrate_android_audio(cfg.android_sdk_override.as_deref(), cfg.android_audio_level)
+    android_tv::set_android_volume_max(cfg.android_sdk_override.as_deref())
 }
 
 #[tauri::command]
 fn set_android_audio_settings(
     state: State<ManagedState>,
     audio_mode: String,
-    audio_level: u8,
+    audio_level: Option<u8>,
 ) -> Result<String, String> {
-    let (sdk_ov, avd_name, mode, level) = {
+    let (sdk_ov, avd_name, mode) = {
         let mut cfg = state.config.lock().unwrap();
         cfg.android_audio_mode = match audio_mode.as_str() {
             "wasapi_digital" | "dsound" | "hda_legacy" | "winaudio" | "clean_48k" => audio_mode,
             _ => "wasapi_digital".to_string(),
         };
-        cfg.android_audio_level = audio_level.clamp(1, 15);
+        cfg.android_audio_level = audio_level.unwrap_or(15).clamp(1, 15);
         config::save_config(&cfg)?;
         (
             cfg.android_sdk_override.clone(),
             cfg.avd_name.clone(),
             cfg.android_audio_mode.clone(),
-            cfg.android_audio_level,
         )
     };
 
     let st = android_tv::get_status(sdk_ov.as_deref(), &avd_name);
+    if st.adb_connected && mode == "wasapi_digital" && !st.audio_bridge_active && st.scrcpy_found {
+        return Ok("Motor guardado (Audio Digital WASAPI). Reinicia Android TV para aplicarlo.".into());
+    }
     if st.adb_connected {
-        let res = android_tv::calibrate_android_audio(sdk_ov.as_deref(), level)?;
-        if mode == "wasapi_digital" && !st.audio_bridge_active && st.scrcpy_found {
-            return Ok(format!(
-                "{} Reinicia Android TV para activar Audio Digital WASAPI.",
-                res
-            ));
-        }
-        return Ok(res);
+        return Ok(format!(
+            "Motor guardado ({}). Reinicia Android TV si deseas cambiar de driver.",
+            mode
+        ));
     }
     Ok(format!(
-        "Audio guardado ({}, nivel {}/15). Se aplicará al iniciar Android TV.",
-        mode, level
+        "Motor guardado ({}). Se aplicará al iniciar Android TV.",
+        mode
     ))
 }
 
@@ -410,6 +414,7 @@ pub fn run() {
             android_minimize,
             android_move_next_monitor,
             android_home,
+            android_settings,
             android_boost_audio,
             set_android_audio_settings,
             android_install_scrcpy,

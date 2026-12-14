@@ -2,6 +2,19 @@
 
 Todos los cambios relevantes de cada release quedan documentados aquí.
 
+## [v1.4.0] — Audio Directo al 100%, Control Móvil Segmentado y Ajustes TV
+
+### Novedades y correcciones
+* **Volumen alto por defecto en Android TV (15/15 sin reinicios a cero):**
+  * Eliminada la antigua rutina de calibración que bajaba el volumen de `STREAM_MUSIC` a 0 antes de volver a subirlo.
+  * Con el puente **Audio Digital WASAPI** activo sin estática, Android TV arranca directamente al **100% (15/15)** y el botón `100%` / `Volumen Android 100%` sube solo los pasos faltantes y desmutea las sesiones CoreAudio de `emulator` y `scrcpy`.
+* **Botón directo de Configuración de Android TV:**
+  * Nuevo acceso **`Ajustes TV`** (`android.settings.SETTINGS`) tanto en la pestaña **Android TV** de WinTV como en la app móvil y web remota.
+* **Control móvil `WinTV-Remote.apk` v1.4.0 rediseñado y segmentado:**
+  * Nueva barra segmentada superior en la pestaña **Control** con dos sub-vistas dedicadas: **`Android TV`** y **`WinTV PC`**.
+  * **Control de volumen independiente:** botones propios para **Audio Android TV** (`-`, `Mute`, `+`, `100%`) separados de **Volumen Windows (PC)** (`-`, `Mute`, `+`), evitando mezclar controles.
+  * Mismas mejoras reflejadas en el **Web Remote v1.4** (`http://<ip>:8765`).
+
 ## [v1.3.0] — Puente de Audio Digital WASAPI (Cero Estática)
 
 ### Novedades y correcciones

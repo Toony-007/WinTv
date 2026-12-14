@@ -300,7 +300,7 @@ export default function App() {
             <Tv size={20} color="#fff" />
           </div>
           <span>WinTV</span>
-          <span className="tv-brand-ver">v{data?.version || "1.3.0"}</span>
+          <span className="tv-brand-ver">v{data?.version || "1.4.0"}</span>
         </div>
 
         <nav className="tv-nav" aria-label="Menú principal">
@@ -735,6 +735,17 @@ export default function App() {
                 <button
                   data-nav="true"
                   className="tv-action-btn"
+                  onClick={() =>
+                    invoke<string>("android_settings")
+                      .then(showToast)
+                      .catch((e) => showToast(String(e)))
+                  }
+                >
+                  <Settings size={16} /> Configuración TV
+                </button>
+                <button
+                  data-nav="true"
+                  className="tv-action-btn"
                   onClick={() => launchItem("play_store", "com.android.vending", "Play Store")}
                 >
                   <Sparkles size={16} /> Play Store
@@ -781,7 +792,7 @@ export default function App() {
                       .catch((e) => showToast(String(e)))
                   }
                 >
-                  <Volume2 size={16} /> Calibrar Audio Limpio
+                  <Volume2 size={16} /> Volumen Android 100%
                 </button>
                 <button
                   data-nav="true"
@@ -799,10 +810,11 @@ export default function App() {
                 </button>
               </div>
 
-              <h3>Calidad y Motor de Audio (Cero Estática)</h3>
+              <h3>Motor de Audio Digital (Cero Estática)</h3>
               <p>
-                Audio Digital WASAPI captura el audio PCM limpio directo de Android sin usar el
-                driver ruidoso del emulador. Cambiar el motor aplica al reiniciar Android TV.
+                Audio Digital WASAPI captura el audio PCM limpio al 100% directamente desde Android
+                sin usar el driver ruidoso del emulador. Cambiar el motor aplica al reiniciar Android
+                TV.
               </p>
               <div className="btn-row" style={{ marginBottom: 10 }}>
                 {(
@@ -822,10 +834,9 @@ export default function App() {
                         : ""
                     }`}
                     onClick={() => {
-                      const lvl = data?.config.android_audio_level ?? 11;
                       invoke<string>("set_android_audio_settings", {
                         audioMode: mode,
-                        audioLevel: lvl,
+                        audioLevel: 15,
                       })
                         .then((m) => {
                           showToast(m);
@@ -872,38 +883,6 @@ export default function App() {
                     <RefreshCw size={16} /> Reiniciar Puente Audio WASAPI
                   </button>
                 )}
-              </div>
-              <div className="btn-row">
-                {(
-                  [
-                    [9, "Suave (9/15)"],
-                    [11, "Óptimo Limpio (11/15)"],
-                    [13, "Alto (13/15)"],
-                    [15, "Máximo (15/15)"],
-                  ] as const
-                ).map(([lvl, label]) => (
-                  <button
-                    key={lvl}
-                    data-nav="true"
-                    className={`tv-action-btn ${
-                      (data?.config.android_audio_level ?? 11) === lvl ? "primary" : ""
-                    }`}
-                    onClick={() => {
-                      const mode = data?.config.android_audio_mode || "wasapi_digital";
-                      invoke<string>("set_android_audio_settings", {
-                        audioMode: mode,
-                        audioLevel: lvl,
-                      })
-                        .then((m) => {
-                          showToast(m);
-                          refreshData();
-                        })
-                        .catch((e) => showToast(String(e)));
-                    }}
-                  >
-                    <Volume2 size={14} /> {label}
-                  </button>
-                ))}
               </div>
               {(!androidStatus?.sdk_found || !androidStatus?.avd_exists) && (
                 <div style={{ marginTop: 16 }}>
@@ -984,7 +963,7 @@ export default function App() {
         {tab === "settings" && (
           <div className="panel-grid">
             <div className="panel">
-              <h2>Pantalla, Mando y Sistema (WinTV v{data?.version || "1.3.0"})</h2>
+              <h2>Pantalla, Mando y Sistema (WinTV v{data?.version || "1.4.0"})</h2>
               <p>
                 Mando detectado: <strong>{gamepadLabel}</strong>.
                 <br />
