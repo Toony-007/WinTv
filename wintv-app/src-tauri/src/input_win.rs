@@ -1,12 +1,14 @@
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, POINT};
 use windows::Win32::Media::Multimedia::{
     joyGetDevCapsW, joyGetNumDevs, joyGetPosEx, JOYCAPSW, JOYERR_NOERROR, JOYINFOEX,
 };
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
     KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
@@ -22,14 +24,36 @@ use windows::Win32::UI::Input::XboxController::{
     XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
-    SetCursorPos, SetForegroundWindow, ShowWindow, GA_ROOT, SW_MINIMIZE, SW_RESTORE,
+    FindWindowW, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowTextW,
+    GetWindowThreadProcessId, SetCursorPos, SetForegroundWindow, ShowWindow, GA_ROOT, SW_MINIMIZE,
+    SW_RESTORE,
 };
 
 use crate::android_tv;
 use crate::config::WinTvConfig;
 
 const JOY_RETURNALL: u32 = 0x000000FF;
+static SINGLE_INSTANCE_MUTEX: OnceLock<isize> = OnceLock::new();
+
+pub fn acquire_single_instance_or_focus_existing() -> bool {
+    let mutex_name: Vec<u16> = "Local\\WinTV_SingleInstance_Mutex\0".encode_utf16().collect();
+    unsafe {
+        if let Ok(handle) = CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) {
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                let win_title: Vec<u16> = "WinTV\0".encode_utf16().collect();
+                if let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(win_title.as_ptr())) {
+                    if !hwnd.0.is_null() {
+                        let _ = ShowWindow(hwnd, SW_RESTORE);
+                        let _ = SetForegroundWindow(hwnd);
+                    }
+                }
+                return false;
+            }
+            let _ = SINGLE_INSTANCE_MUTEX.set(handle.0 as isize);
+        }
+    }
+    true
+}
 
 #[derive(Clone, Serialize)]
 pub struct GamepadInfo {
@@ -470,6 +494,7 @@ fn poll_winmm_pad(skip_microsoft: bool) -> Option<(u32, String, String, Normaliz
 
         let b = info.dwButtons;
         let is_sony = mid == 0x054C;
+        let is_nintendo = mid == 0x057E;
         let (name, kind) = if is_sony {
             match pid {
                 0x05C4 | 0x09CC => ("PlayStation 4 (DualShock 4)".to_string(), "playstation".to_string()),
@@ -478,6 +503,14 @@ fn poll_winmm_pad(skip_microsoft: bool) -> Option<(u32, String, String, Normaliz
             }
         } else if mid == 0x045E {
             ("Xbox Controller (HID)".to_string(), "xbox".to_string())
+        } else if is_nintendo {
+            ("Nintendo Switch Pro".to_string(), "generic".to_string())
+        } else if mid == 0x2DC8 {
+            ("8BitDo Controller".to_string(), "xbox".to_string())
+        } else if mid == 0x046D {
+            ("Logitech Gamepad".to_string(), "generic".to_string())
+        } else if mid == 0x1532 {
+            ("Razer Controller".to_string(), "xbox".to_string())
         } else {
             ("Mando HID USB/BT".to_string(), "generic".to_string())
         };
@@ -541,8 +574,8 @@ fn poll_winmm_pad(skip_microsoft: bool) -> Option<(u32, String, String, Normaliz
                 options_btn: start,
                 home_combo: back && start,
                 air_toggle_combo: l1 && r1 && back,
-                lt: false,
-                rt: false,
+                lt: b & (1 << 8) != 0,
+                rt: b & (1 << 9) != 0,
                 dir,
                 ly,
                 rx,
@@ -709,8 +742,12 @@ pub fn start_gamepad_loop(app: AppHandle, state: InputState, config: Arc<Mutex<W
                 let air_on = state.air_mouse.load(Ordering::Relaxed);
 
                 if air_on {
+                    let speed = config
+                        .lock()
+                        .map(|c| c.air_mouse_speed.clamp(4.0, 36.0))
+                        .unwrap_or(14.0);
                     if pad.rx != 0.0 || pad.ry != 0.0 {
-                        move_mouse_rel((pad.rx * 16.0) as i32, (-pad.ry * 16.0) as i32);
+                        move_mouse_rel((pad.rx * speed) as i32, (-pad.ry * speed) as i32);
                     }
                     if pad.ly != 0.0 {
                         mouse_scroll((pad.ly * 45.0) as i32);
@@ -731,11 +768,20 @@ pub fn start_gamepad_loop(app: AppHandle, state: InputState, config: Arc<Mutex<W
                     if just_menu {
                         let _ = app.emit("remote-nav", "menu");
                     }
+                    if just_x {
+                        let _ = app.emit("remote-nav", "favorite");
+                    }
                     if just_tl {
                         let _ = app.emit("remote-nav", "tab_left");
                     }
                     if just_tr {
                         let _ = app.emit("remote-nav", "tab_right");
+                    }
+                    if just_lt {
+                        send_key_action("vol_down");
+                    }
+                    if just_rt {
+                        send_key_action("vol_up");
                     }
                     if just_options && !pad.share_btn {
                         let _ = toggle_window_fullscreen(&app, "main");

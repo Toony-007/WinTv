@@ -9,6 +9,7 @@ export type NavCommand =
   | "back"
   | "home"
   | "menu"
+  | "favorite"
   | "tab_left"
   | "tab_right";
 

@@ -1,7 +1,45 @@
+use std::path::Path;
+use std::process::Command;
 use tauri::{window::Color, AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 const SMART_TV_UA: &str =
     "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 TV Safari/537.36";
+
+pub fn open_edge_app_fullscreen(url: &str) -> Result<String, String> {
+    let edge_candidates = [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ];
+    for bin in edge_candidates {
+        if Path::new(bin).exists() {
+            Command::new(bin)
+                .args([format!("--app={}", url), "--start-fullscreen".into()])
+                .spawn()
+                .map_err(|e| format!("No se pudo abrir Edge DRM: {}", e))?;
+            return Ok("Abierto en Microsoft Edge App Fullscreen (DRM HD/4K).".into());
+        }
+    }
+
+    let chrome_candidates = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ];
+    for bin in chrome_candidates {
+        if Path::new(bin).exists() {
+            Command::new(bin)
+                .args([format!("--app={}", url), "--start-fullscreen".into()])
+                .spawn()
+                .map_err(|e| format!("No se pudo abrir Chrome App: {}", e))?;
+            return Ok("Abierto en Chrome App Fullscreen (DRM).".into());
+        }
+    }
+
+    Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir URL {}: {}", url, e))?;
+    Ok("Abierto en navegador del sistema.".into())
+}
 
 pub fn open_tv_webview(
     app: &AppHandle,
@@ -37,7 +75,7 @@ pub fn open_tv_webview(
             r#"
             (function() {
               window.addEventListener('keydown', function(e) {
-                if (e.key === 'Escape' || e.key === 'BrowserHome') {
+                if (e.key === 'BrowserHome' || (e.altKey && e.key === 'Home')) {
                   try { window.close(); } catch (_) {}
                 }
               }, true);
@@ -45,7 +83,7 @@ pub fn open_tv_webview(
               window.addEventListener('DOMContentLoaded', function() {
                 try {
                   var tip = document.createElement('div');
-                  tip.textContent = 'ESC · Botón PS · Back+Start para volver a WinTV';
+                  tip.textContent = 'Alt+Inicio · Botón PS · Back+Start para volver a WinTV';
                   tip.style.cssText = 'position:fixed;top:16px;right:20px;z-index:2147483647;padding:8px 14px;border-radius:999px;background:rgba(8,11,18,0.84);color:#e2e8f0;border:1px solid rgba(56,189,248,0.45);font:600 13px/1.2 system-ui,sans-serif;pointer-events:none;transition:opacity 500ms ease;';
                   document.documentElement.appendChild(tip);
                   setTimeout(function() { tip.style.opacity = '0'; }, 3800);
@@ -61,10 +99,7 @@ pub fn open_tv_webview(
     }
 
     let win = builder.build().map_err(|e| {
-        // Fallback: open in Edge kiosk/app mode so streaming never dead-ends
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", "msedge", "--kiosk", url, "--edge-kiosk-type=fullscreen"])
-            .spawn();
+        let _ = open_edge_app_fullscreen(url);
         format!("Abriendo en navegador fullscreen: {}", e)
     })?;
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -24,6 +24,9 @@ import {
   Minus,
   X,
   Volume2,
+  Star,
+  Cpu,
+  ShieldCheck,
 } from "lucide-react";
 import { BrandCardArt } from "./components/BrandCardArt";
 import { focusFirstContentElement, useSpatialNav, NavCommand } from "./hooks/useSpatialNav";
@@ -34,15 +37,25 @@ const TABS: { id: NavTab; label: string; icon: typeof Home }[] = [
   { id: "games", label: "Juegos PC", icon: Gamepad2 },
   { id: "streaming", label: "Streaming", icon: PlaySquare },
   { id: "android", label: "Android TV", icon: Sparkles },
-  { id: "remote", label: "Control Celular", icon: Smartphone },
   { id: "settings", label: "Ajustes", icon: Settings },
 ];
+
+const SOURCE_LABELS: Record<string, string> = {
+  all: "Todos",
+  steam: "Steam",
+  epic: "Epic",
+  gog: "GOG",
+  xbox: "Xbox / Game Pass",
+  ubisoft: "Ubisoft",
+  custom: "Propios",
+};
 
 export default function App() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [tab, setTab] = useState<NavTab>("home");
   const [clock, setClock] = useState<string>("");
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [preview, setPreview] = useState<FocusedPreview>({
     title: "WinTV Smart Hub",
     subtitle: "Juegos de PC nativos, Streaming TV y Google TV con Play Store en un solo lugar.",
@@ -51,6 +64,7 @@ export default function App() {
     artwork: null,
   });
 
+  const [gameSourceFilter, setGameSourceFilter] = useState<string>("all");
   const [customName, setCustomName] = useState("");
   const [customPath, setCustomPath] = useState("");
   const [apkPath, setApkPath] = useState("");
@@ -58,8 +72,12 @@ export default function App() {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
     }, 3400);
   }, []);
 
@@ -79,6 +97,7 @@ export default function App() {
             artwork: top.hero_artwork || top.artwork,
             launchKind: "game",
             launchId: top.id,
+            favId: top.id,
           };
         }
         const yt = res.config.streaming_apps[0];
@@ -90,6 +109,7 @@ export default function App() {
             accent: yt.accent,
             launchKind: "streaming",
             launchId: yt.id,
+            favId: yt.id,
           };
         }
         return prev;
@@ -112,7 +132,10 @@ export default function App() {
         })
       );
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
   }, [refreshData]);
 
   useEffect(() => {
@@ -131,31 +154,53 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  const handleExtraNav = useCallback((cmd: NavCommand) => {
-    if (cmd === "back") {
-      const active = document.activeElement as HTMLElement | null;
-      if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
-        active.blur();
-        return;
+  const handleToggleFavorite = useCallback(
+    async (favId?: string) => {
+      if (!favId) return;
+      try {
+        const updated = await invoke<string[]>("toggle_favorite", { id: favId });
+        const added = updated.includes(favId);
+        setData((prev) => (prev ? { ...prev, config: { ...prev.config, favorites: updated } } : prev));
+        showToast(added ? "Añadido a Favoritos" : "Quitado de Favoritos");
+      } catch (e) {
+        showToast(String(e));
       }
-      setTab("home");
-    } else if (cmd === "home") {
-      setTab("home");
-      setTimeout(() => focusFirstContentElement(), 60);
-    } else if (cmd === "menu") {
-      setTab("settings");
-    } else if (cmd === "tab_left") {
-      setTab((prev) => {
-        const i = TABS.findIndex((t) => t.id === prev);
-        return TABS[(i - 1 + TABS.length) % TABS.length].id;
-      });
-    } else if (cmd === "tab_right") {
-      setTab((prev) => {
-        const i = TABS.findIndex((t) => t.id === prev);
-        return TABS[(i + 1) % TABS.length].id;
-      });
-    }
-  }, []);
+    },
+    [showToast]
+  );
+
+  const handleExtraNav = useCallback(
+    (cmd: NavCommand) => {
+      if (cmd === "back") {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+          active.blur();
+          return;
+        }
+        setTab("home");
+      } else if (cmd === "home") {
+        setTab("home");
+        setTimeout(() => focusFirstContentElement(), 60);
+      } else if (cmd === "menu") {
+        setTab("settings");
+      } else if (cmd === "favorite") {
+        const active = document.activeElement as HTMLElement | null;
+        const navFav = active?.dataset?.favId || preview.favId;
+        handleToggleFavorite(navFav);
+      } else if (cmd === "tab_left") {
+        setTab((prev) => {
+          const i = TABS.findIndex((t) => t.id === prev);
+          return TABS[(i - 1 + TABS.length) % TABS.length].id;
+        });
+      } else if (cmd === "tab_right") {
+        setTab((prev) => {
+          const i = TABS.findIndex((t) => t.id === prev);
+          return TABS[(i + 1) % TABS.length].id;
+        });
+      }
+    },
+    [handleToggleFavorite, preview.favId]
+  );
 
   const navDispatch = useSpatialNav(handleExtraNav);
 
@@ -232,6 +277,27 @@ export default function App() {
     }
   };
 
+  const handleSaveSystemSettings = async (patch: {
+    fullscreen_on_start?: boolean;
+    air_mouse_speed?: number;
+    streaming_drm_external?: boolean;
+    autostart?: boolean;
+  }) => {
+    if (!data) return;
+    try {
+      const msg = await invoke<string>("update_system_settings", {
+        fullscreenOnStart: patch.fullscreen_on_start ?? data.config.fullscreen_on_start,
+        airMouseSpeed: patch.air_mouse_speed ?? data.config.air_mouse_speed,
+        streamingDrmExternal: patch.streaming_drm_external ?? data.config.streaming_drm_external,
+        autostart: patch.autostart ?? data.autostart,
+      });
+      showToast(msg);
+      refreshData();
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
   const handleAddCustom = async () => {
     if (!customName.trim() || !customPath.trim()) {
       showToast("Ingresa un nombre y la ruta al .exe o URL");
@@ -289,14 +355,101 @@ export default function App() {
   const games = data?.games ?? [];
   const androidApps = data?.android_apps ?? [];
   const androidStatus = data?.android_status;
+  const favorites = data?.config.favorites ?? [];
   const isPs = data?.gamepad_kind === "playstation";
+
+  const favoriteItems = useMemo(() => {
+    const out: Array<{
+      favId: string;
+      title: string;
+      subtitle: string;
+      badge: string;
+      accent: string;
+      artwork?: string | null;
+      hero?: string | null;
+      kind: string;
+      id: string;
+    }> = [];
+
+    for (const fid of favorites) {
+      const st = streaming.find((s) => s.id === fid);
+      if (st) {
+        out.push({
+          favId: fid,
+          title: st.name,
+          subtitle: st.subtitle,
+          badge: "Streaming",
+          accent: st.accent,
+          kind: "streaming",
+          id: st.id,
+        });
+        continue;
+      }
+      const gm = games.find((g) => g.id === fid);
+      if (gm) {
+        out.push({
+          favId: fid,
+          title: gm.name,
+          subtitle: `Rendimiento nativo PC (${gm.source.toUpperCase()})`,
+          badge: gm.source.toUpperCase(),
+          accent: gm.accent,
+          artwork: gm.artwork,
+          hero: gm.hero_artwork,
+          kind: "game",
+          id: gm.id,
+        });
+        continue;
+      }
+      if (fid === "play-store") {
+        out.push({
+          favId: fid,
+          title: "Google Play Store",
+          subtitle: "Tienda oficial de aplicaciones Android TV",
+          badge: "Play Store",
+          accent: "#22c55e",
+          kind: "play_store",
+          id: "com.android.vending",
+        });
+        continue;
+      }
+      const aa = androidApps.find((a) => a.package === fid);
+      if (aa) {
+        out.push({
+          favId: fid,
+          title: aa.name,
+          subtitle: `Paquete Android: ${aa.package}`,
+          badge: aa.is_store ? "Tienda" : "Android",
+          accent: aa.is_store ? "#22c55e" : "#38bdf8",
+          kind: aa.is_store ? "play_store" : "android",
+          id: aa.package,
+        });
+      }
+    }
+    return out;
+  }, [favorites, streaming, games, androidApps]);
+
+  const availableSources = useMemo(() => {
+    const counts: Record<string, number> = { all: games.length };
+    for (const g of games) {
+      counts[g.source] = (counts[g.source] ?? 0) + 1;
+    }
+    return Object.entries(counts);
+  }, [games]);
+
+  const filteredGames = useMemo(
+    () =>
+      gameSourceFilter === "all" ? games : games.filter((g) => g.source === gameSourceFilter),
+    [games, gameSourceFilter]
+  );
 
   const gamepadLabel = useMemo(() => {
     if (!data || data.gamepad_count === 0) return "Sin mando";
-    if (data.gamepad_kind === "playstation") return "PS4 / DualShock";
+    if (data.gamepad_kind === "playstation") return "PS4 / DualSense";
     if (data.gamepad_kind === "xbox") return "Mando Xbox";
     return data.gamepad_name || `${data.gamepad_count} Mando`;
   }, [data]);
+
+  const isPreviewFav = Boolean(preview.favId && favorites.includes(preview.favId));
 
   return (
     <div className="tv-shell">
@@ -308,7 +461,7 @@ export default function App() {
             <Tv size={20} color="#fff" />
           </div>
           <span>WinTV</span>
-          <span className="tv-brand-ver">v{data?.version || "1.4.1"}</span>
+          <span className="tv-brand-ver">v{data?.version || "2.0.0"}</span>
         </div>
 
         <nav className="tv-nav" aria-label="Menú principal">
@@ -342,12 +495,17 @@ export default function App() {
             <Gamepad2 size={14} />
             {gamepadLabel}
           </span>
-          <span className={`status-pill ${(data?.pairing.clients_connected ?? 0) > 0 ? "ok" : ""}`}>
+          <button
+            data-nav="true"
+            className={`status-pill ${(data?.pairing.clients_connected ?? 0) > 0 ? "ok" : ""}`}
+            title="Ver QR y conexión móvil en Ajustes"
+            onClick={() => setTab("settings")}
+          >
             <Smartphone size={14} />
             {(data?.pairing.clients_connected ?? 0) > 0
               ? `${data?.pairing.clients_connected} Celular`
-              : "QR"}
-          </span>
+              : "QR Móvil"}
+          </button>
           <span className="tv-clock">{clock}</span>
 
           <div className="tv-win-controls">
@@ -410,31 +568,99 @@ export default function App() {
                 <h1 className="hero-title">{preview.title}</h1>
                 <p className="hero-subtitle">{preview.subtitle}</p>
                 {preview.launchKind && preview.launchId && (
-                  <button
-                    data-nav="true"
-                    className="tv-action-btn primary"
-                    onClick={() =>
-                      launchItem(preview.launchKind!, preview.launchId!, preview.title)
-                    }
-                  >
-                    <Play size={16} /> Abrir ahora
-                  </button>
+                  <div className="btn-row">
+                    <button
+                      data-nav="true"
+                      className="tv-action-btn primary"
+                      onClick={() =>
+                        launchItem(preview.launchKind!, preview.launchId!, preview.title)
+                      }
+                    >
+                      <Play size={16} /> Abrir ahora
+                    </button>
+                    {preview.favId && (
+                      <button
+                        data-nav="true"
+                        className="tv-action-btn"
+                        onClick={() => handleToggleFavorite(preview.favId)}
+                      >
+                        <Star
+                          size={16}
+                          color={isPreviewFav ? "#fbbf24" : "#94a3b8"}
+                          fill={isPreviewFav ? "#fbbf24" : "none"}
+                        />
+                        {isPreviewFav ? "En Favoritos" : "Añadir a Favoritos"}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
               <div className="hero-hints">
                 {isPs ? (
                   <>
-                    <span>PS4: ✕ Abrir · ○ Atrás · L1/R1 Pestañas · Options F11</span>
-                    <span>Botón PS = WinTV · Share = Home Google TV · Touchpad = Ratón</span>
+                    <span>PS4/PS5: ✕ Abrir · ○ Atrás · □ Favorito · L1/R1 Pestañas · L2/R2 Vol</span>
+                    <span>Botón PS = WinTV · Share = Home Google TV · Options = F11</span>
                   </>
                 ) : (
                   <>
-                    <span>Mando: A Abrir · B Atrás · LB/RB Pestañas · F11 Ventana</span>
-                    <span>Back+Start = Volver a WinTV · LB+RB+Back = Air-Mouse</span>
+                    <span>Mando: A Abrir · B Atrás · X Favorito · LB/RB Pestañas · LT/RT Vol</span>
+                    <span>Back+Start = Volver a WinTV · LB+RB+Back = Air-Mouse · F11 Ventana</span>
                   </>
                 )}
               </div>
             </section>
+
+            {favoriteItems.length > 0 && (
+              <section className="section-block">
+                <div className="section-header">
+                  <h2 className="section-title">
+                    <Star size={18} color="#fbbf24" fill="#fbbf24" /> Favoritos
+                  </h2>
+                </div>
+                <div className="carousel-row">
+                  {favoriteItems.map((fav) => (
+                    <button
+                      key={`fav-${fav.favId}`}
+                      data-nav="true"
+                      data-fav-id={fav.favId}
+                      className="tv-card"
+                      onClick={() => launchItem(fav.kind, fav.id, fav.title)}
+                      onFocus={() =>
+                        setPreview({
+                          title: fav.title,
+                          subtitle: fav.subtitle,
+                          badge: `★ ${fav.badge}`,
+                          accent: fav.accent,
+                          artwork: fav.hero || fav.artwork,
+                          launchKind: fav.kind,
+                          launchId: fav.id,
+                          favId: fav.favId,
+                        })
+                      }
+                    >
+                      <BrandCardArt id={fav.id} name={fav.title} accent={fav.accent} />
+                      {fav.artwork && (
+                        <img
+                          className="tv-card-img"
+                          src={fav.artwork}
+                          alt={fav.title}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      )}
+                      <div className="tv-card-accent" style={{ background: fav.accent }} />
+                      <div className="tv-card-scrim" />
+                      <div className="tv-card-body">
+                        <span className="tv-card-badge">★ {fav.badge}</span>
+                        <h3 className="tv-card-title">{fav.title}</h3>
+                        <p className="tv-card-sub">{fav.subtitle}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
 
             <section className="section-block">
               <div className="section-header">
@@ -447,17 +673,23 @@ export default function App() {
                   <button
                     key={app.id}
                     data-nav="true"
+                    data-fav-id={app.id}
                     className="tv-card"
                     onClick={() => launchItem("streaming", app.id, app.name)}
                     onFocus={() =>
                       setPreview({
                         title: app.name,
                         subtitle: app.subtitle,
-                        badge: app.local_exe ? "App PC Nativa" : "Streaming TV",
+                        badge: app.local_exe
+                          ? "App PC Nativa"
+                          : data?.config.streaming_drm_external && !app.use_tv_ua
+                          ? "Edge DRM HD/4K"
+                          : "Streaming TV",
                         accent: app.accent,
                         artwork: null,
                         launchKind: "streaming",
                         launchId: app.id,
+                        favId: app.id,
                       })
                     }
                   >
@@ -509,6 +741,7 @@ export default function App() {
                   <button
                     key={g.id}
                     data-nav="true"
+                    data-fav-id={g.id}
                     className="tv-card"
                     onClick={() => launchItem("game", g.id, g.name)}
                     onFocus={() =>
@@ -520,6 +753,7 @@ export default function App() {
                         artwork: g.hero_artwork || g.artwork,
                         launchKind: "game",
                         launchId: g.id,
+                        favId: g.id,
                       })
                     }
                   >
@@ -562,7 +796,7 @@ export default function App() {
                       title: "Entorno Google TV / Android TV",
                       subtitle: androidStatus?.running
                         ? "Android TV activo — pulsa F11 para alternar modo ventana o mover entre pantallas"
-                        : "Inicia el sistema Google TV oficial con audio calibrado y aceleración GPU",
+                        : "Inicia el sistema Google TV oficial con Audio Digital WASAPI y aceleración GPU",
                       badge: "Google TV Engine",
                       accent: "#10b981",
                       launchKind: "android_tv",
@@ -582,42 +816,47 @@ export default function App() {
                   </div>
                 </button>
 
-                {androidApps.map((a) => (
-                  <button
-                    key={a.package}
-                    data-nav="true"
-                    className="tv-card"
-                    onClick={() =>
-                      launchItem(a.is_store ? "play_store" : "android", a.package, a.name)
-                    }
-                    onFocus={() =>
-                      setPreview({
-                        title: a.name,
-                        subtitle: `Paquete Android: ${a.package}`,
-                        badge: a.is_store ? "Play Store" : "App Android",
-                        accent: a.is_store ? "#22c55e" : "#38bdf8",
-                        launchKind: a.is_store ? "play_store" : "android",
-                        launchId: a.package,
-                      })
-                    }
-                  >
-                    <BrandCardArt
-                      id={a.package}
-                      name={a.name}
-                      accent={a.is_store ? "#22c55e" : "#38bdf8"}
-                    />
-                    <div
-                      className="tv-card-accent"
-                      style={{ background: a.is_store ? "#22c55e" : "#38bdf8" }}
-                    />
-                    <div className="tv-card-scrim" />
-                    <div className="tv-card-body">
-                      <span className="tv-card-badge">{a.is_store ? "Tienda" : "Android"}</span>
-                      <h3 className="tv-card-title">{a.name}</h3>
-                      <p className="tv-card-sub">{a.package}</p>
-                    </div>
-                  </button>
-                ))}
+                {androidApps.map((a) => {
+                  const favKey = a.is_store ? "play-store" : a.package;
+                  return (
+                    <button
+                      key={a.package}
+                      data-nav="true"
+                      data-fav-id={favKey}
+                      className="tv-card"
+                      onClick={() =>
+                        launchItem(a.is_store ? "play_store" : "android", a.package, a.name)
+                      }
+                      onFocus={() =>
+                        setPreview({
+                          title: a.name,
+                          subtitle: `Paquete Android: ${a.package}`,
+                          badge: a.is_store ? "Play Store" : "App Android",
+                          accent: a.is_store ? "#22c55e" : "#38bdf8",
+                          launchKind: a.is_store ? "play_store" : "android",
+                          launchId: a.package,
+                          favId: favKey,
+                        })
+                      }
+                    >
+                      <BrandCardArt
+                        id={a.package}
+                        name={a.name}
+                        accent={a.is_store ? "#22c55e" : "#38bdf8"}
+                      />
+                      <div
+                        className="tv-card-accent"
+                        style={{ background: a.is_store ? "#22c55e" : "#38bdf8" }}
+                      />
+                      <div className="tv-card-scrim" />
+                      <div className="tv-card-body">
+                        <span className="tv-card-badge">{a.is_store ? "Tienda" : "Android"}</span>
+                        <h3 className="tv-card-title">{a.name}</h3>
+                        <p className="tv-card-sub">{a.package}</p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           </>
@@ -629,7 +868,7 @@ export default function App() {
               <h2 className="section-title">Biblioteca de Juegos y Programas PC</h2>
               <div className="btn-row">
                 <button data-nav="true" className="tv-action-btn" onClick={refreshData}>
-                  <RefreshCw size={16} /> Reescanear Steam / Epic
+                  <RefreshCw size={16} /> Reescanear tiendas
                 </button>
                 <button
                   data-nav="true"
@@ -640,11 +879,28 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {availableSources.length > 1 && (
+              <div className="btn-row" style={{ marginBottom: 14 }}>
+                {availableSources.map(([src, count]) => (
+                  <button
+                    key={src}
+                    data-nav="true"
+                    className={`tv-action-btn ${gameSourceFilter === src ? "primary" : ""}`}
+                    onClick={() => setGameSourceFilter(src)}
+                  >
+                    {SOURCE_LABELS[src] || src.toUpperCase()} ({count})
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="grid-cards">
-              {games.map((g) => (
+              {filteredGames.map((g) => (
                 <button
                   key={g.id}
                   data-nav="true"
+                  data-fav-id={g.id}
                   className="tv-card"
                   onClick={() => launchItem("game", g.id, g.name)}
                 >
@@ -676,12 +932,27 @@ export default function App() {
           <section>
             <div className="section-header">
               <h2 className="section-title">Streaming &amp; Navegación TV</h2>
+              <button
+                data-nav="true"
+                className={`tv-action-btn ${data?.config.streaming_drm_external ? "primary" : ""}`}
+                onClick={() =>
+                  handleSaveSystemSettings({
+                    streaming_drm_external: !data?.config.streaming_drm_external,
+                  })
+                }
+              >
+                <ShieldCheck size={16} />
+                {data?.config.streaming_drm_external
+                  ? "DRM 1080p/4K: Edge App Activo"
+                  : "Reproductor: WebView TV Integrado"}
+              </button>
             </div>
             <div className="grid-cards">
               {streaming.map((app) => (
                 <button
                   key={app.id}
                   data-nav="true"
+                  data-fav-id={app.id}
                   className="tv-card"
                   onClick={() => launchItem("streaming", app.id, app.name)}
                 >
@@ -767,7 +1038,9 @@ export default function App() {
                   className="tv-action-btn"
                   onClick={() =>
                     invoke<boolean>("android_toggle_fullscreen")
-                      .then((fs) => showToast(fs ? "Android TV: Pantalla completa" : "Android TV: Modo ventana"))
+                      .then((fs) =>
+                        showToast(fs ? "Android TV: Pantalla completa" : "Android TV: Modo ventana")
+                      )
                       .catch((e) => showToast(String(e)))
                   }
                 >
@@ -861,7 +1134,7 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <div className="btn-row" style={{ marginBottom: 10 }}>
+              <div className="btn-row" style={{ marginBottom: 12 }}>
                 {!androidStatus?.scrcpy_found && (
                   <button
                     data-nav="true"
@@ -896,6 +1169,60 @@ export default function App() {
                   </button>
                 )}
               </div>
+
+              <h3>Rendimiento y Compatibilidad (GPU / RAM)</h3>
+              <div className="btn-row">
+                {(
+                  [
+                    ["host", "GPU: Host (Auto)"],
+                    ["angle_d3d11", "GPU: ANGLE Direct3D 11"],
+                  ] as const
+                ).map(([gpu, label]) => (
+                  <button
+                    key={gpu}
+                    data-nav="true"
+                    className={`tv-action-btn ${
+                      (data?.config.android_gpu_mode || "host") === gpu ? "primary" : ""
+                    }`}
+                    onClick={() =>
+                      invoke<string>("set_android_hw_settings", {
+                        gpuMode: gpu,
+                        ramMb: data?.config.android_ram_mb ?? 4096,
+                      })
+                        .then((m) => {
+                          showToast(m);
+                          refreshData();
+                        })
+                        .catch((e) => showToast(String(e)))
+                    }
+                  >
+                    <Cpu size={14} /> {label}
+                  </button>
+                ))}
+                {([2048, 4096, 6144] as const).map((ram) => (
+                  <button
+                    key={ram}
+                    data-nav="true"
+                    className={`tv-action-btn ${
+                      (data?.config.android_ram_mb ?? 4096) === ram ? "primary" : ""
+                    }`}
+                    onClick={() =>
+                      invoke<string>("set_android_hw_settings", {
+                        gpuMode: data?.config.android_gpu_mode || "host",
+                        ramMb: ram,
+                      })
+                        .then((m) => {
+                          showToast(m);
+                          refreshData();
+                        })
+                        .catch((e) => showToast(String(e)))
+                    }
+                  >
+                    RAM {ram / 1024} GB
+                  </button>
+                ))}
+              </div>
+
               {(!androidStatus?.sdk_found || !androidStatus?.avd_exists) && (
                 <div style={{ marginTop: 16 }}>
                   <p>
@@ -937,54 +1264,78 @@ export default function App() {
           </div>
         )}
 
-        {tab === "remote" && data && (
-          <div className="panel-grid">
-            <div className="panel qr-panel">
-              <div className="qr-box">
-                <QRCodeSVG value={data.pairing.url} size={200} />
-              </div>
-              <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-                <h2>Controla WinTV y Android TV desde tu celular</h2>
-                <p>
-                  1. Conecta tu teléfono al mismo Wi-Fi de este PC.
-                  <br />
-                  2. Abre <strong>WinTV-Remote.apk</strong> (v{data.version}) y escanea este QR o
-                  escribe la dirección:
-                </p>
-                <div
-                  style={{
-                    fontSize: 22,
-                    fontWeight: 800,
-                    color: "#38bdf8",
-                    marginBottom: 10,
-                  }}
-                >
-                  {data.pairing.ip}:{data.pairing.port}
-                </div>
-                <p>
-                  También puedes abrir <code>{data.pairing.url}</code> directamente en el navegador
-                  de cualquier teléfono sin instalar nada.
-                </p>
-                <span className="status-pill ok">
-                  Dispositivos conectados ahora: {data.pairing.clients_connected}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
         {tab === "settings" && (
           <div className="panel-grid">
             <div className="panel">
-              <h2>Pantalla, Mando y Sistema (WinTV v{data?.version || "1.4.1"})</h2>
+              <h2>Sistema, Pantalla y Mando (WinTV v{data?.version || "2.0.0"})</h2>
               <p>
                 Mando detectado: <strong>{gamepadLabel}</strong>.
                 <br />
-                <strong>Controles PS4 / DualShock 4:</strong> ✕ Abrir · ○ Atrás · △ Buscar/Ajustes ·
-                L1/R1 Pestañas / -10s +10s · <strong>Botón PS</strong> = Volver a WinTV ·{" "}
-                <strong>Share</strong> = Home Google TV · <strong>Touchpad</strong> = Air-Mouse ·{" "}
-                <strong>Options</strong> = Ventana F11 / Play-Pausa.
+                <strong>Atajos:</strong> □/X = Favorito · L1/R1 = Pestañas · L2/R2 = Volumen PC ·{" "}
+                <strong>Botón PS / Back+Start</strong> = Volver a WinTV · <strong>Options</strong> =
+                F11.
               </p>
+
+              <h3>Preferencias de arranque y streaming</h3>
+              <div className="btn-row" style={{ marginBottom: 12 }}>
+                <button
+                  data-nav="true"
+                  className={`tv-action-btn ${data?.autostart ? "primary" : ""}`}
+                  onClick={() => handleSaveSystemSettings({ autostart: !data?.autostart })}
+                >
+                  Iniciar con Windows: {data?.autostart ? "Sí" : "No"}
+                </button>
+                <button
+                  data-nav="true"
+                  className={`tv-action-btn ${
+                    data?.config.fullscreen_on_start ? "primary" : ""
+                  }`}
+                  onClick={() =>
+                    handleSaveSystemSettings({
+                      fullscreen_on_start: !data?.config.fullscreen_on_start,
+                    })
+                  }
+                >
+                  Pantalla completa al abrir: {data?.config.fullscreen_on_start ? "Sí" : "No"}
+                </button>
+                <button
+                  data-nav="true"
+                  className={`tv-action-btn ${
+                    data?.config.streaming_drm_external ? "primary" : ""
+                  }`}
+                  onClick={() =>
+                    handleSaveSystemSettings({
+                      streaming_drm_external: !data?.config.streaming_drm_external,
+                    })
+                  }
+                >
+                  DRM 1080p/4K en Edge: {data?.config.streaming_drm_external ? "Sí" : "No"}
+                </button>
+              </div>
+
+              <h3>Velocidad del Air-Mouse con joystick</h3>
+              <div className="btn-row" style={{ marginBottom: 14 }}>
+                {(
+                  [
+                    [10, "Suave (10)"],
+                    [14, "Normal (14)"],
+                    [22, "Rápido (22)"],
+                  ] as const
+                ).map(([spd, lbl]) => (
+                  <button
+                    key={spd}
+                    data-nav="true"
+                    className={`tv-action-btn ${
+                      Math.round(data?.config.air_mouse_speed ?? 14) === spd ? "primary" : ""
+                    }`}
+                    onClick={() => handleSaveSystemSettings({ air_mouse_speed: spd })}
+                  >
+                    <MousePointer2 size={14} /> {lbl}
+                  </button>
+                ))}
+              </div>
+
+              <h3>Ventana y energía</h3>
               <div className="btn-row">
                 <button
                   data-nav="true"
@@ -1036,9 +1387,49 @@ export default function App() {
               </div>
             </div>
 
+            {data && (
+              <div className="panel qr-panel">
+                <div className="qr-box">
+                  <QRCodeSVG value={data.pairing.url} size={184} />
+                </div>
+                <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+                  <h2>Control Celular &amp; Red LAN</h2>
+                  <p>
+                    Conecta tu teléfono al mismo Wi-Fi, abre <strong>WinTV-Remote.apk</strong> (v
+                    {data.version}) y escanea el QR o escribe:
+                  </p>
+                  <div
+                    style={{
+                      fontSize: 22,
+                      fontWeight: 800,
+                      color: "#38bdf8",
+                      marginBottom: 8,
+                    }}
+                  >
+                    {data.pairing.ip}:{data.pairing.port}
+                  </div>
+                  {data.pairing.all_ips.length > 1 && (
+                    <p style={{ fontSize: 12, marginBottom: 8 }}>
+                      Otras IPs locales:{" "}
+                      {data.pairing.all_ips
+                        .slice(1)
+                        .map((ip) => `${ip}:${data.pairing.port}`)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  <p>
+                    Web sin APK: <code>{data.pairing.url}</code>
+                  </p>
+                  <span className="status-pill ok">
+                    Dispositivos conectados: {data.pairing.clients_connected}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <div className="panel">
               <h2>Agregar Juego o Programa (.EXE)</h2>
-              <p>Añade emuladores, juegos fuera de Steam o programas de Windows.</p>
+              <p>Añade emuladores, juegos fuera de tiendas o programas de Windows.</p>
               <input
                 data-nav="true"
                 className="tv-input"

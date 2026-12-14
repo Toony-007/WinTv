@@ -2,6 +2,25 @@
 
 Todos los cambios relevantes de cada release quedan documentados aquí.
 
+## [v2.0.0] — Depuración Estructural, Multi-Tienda PC, Instancia Única y Compatibilidad Ampliada
+
+### Arquitectura, estabilidad y depuración
+* **Hilo UI 100% asíncrono:** `get_dashboard_data`, `android_get_status` y todos los comandos ADB pasan a `async fn` + `tokio::task::spawn_blocking`, evitando micro-congelamientos en la interfaz cada 5 segundos.
+* **Instancia única nativa (Win32 Mutex):** evita abrir un segundo `WinTV.exe` que entre en conflicto con el puerto LAN `8765`; si ya existe uno abierto, lo restaura y lo trae al frente automáticamente.
+* **Cero procesos huérfanos:** `ADB_SHELL_PIPE` ahora controla y cierra limpiamente el proceso hijo `adb shell` al detener Android TV o cerrar WinTV.
+* **Limpieza de código redundante:** eliminados `qr_svg` / crate `qrcode` en Rust, lógica duplicada en `lib.rs`, `close_streaming` huérfano, wrapper obsoleto `calibrate_android_audio` y race condition de `setTimeout` en toasts.
+
+### Nuevas capas de compatibilidad
+* **Escáner multi-tienda de juegos PC:** además de **Steam** (filtrando Proton/runtimes) y **Epic Games**, ahora detecta **GOG Galaxy**, **Ubisoft Connect** y **Xbox / PC Game Pass**, con soporte de argumentos entrecomillados y filtros por tienda en **Juegos PC**.
+* **Streaming DRM 1080p/4K opcional (Edge App) + tecla Atrás intacta:** `Escape` ya no cierra por accidente los WebViews de streaming; añadido modo opcional **DRM 1080p/4K en Edge App Fullscreen** para plataformas protegidas (Netflix, Prime Video, Disney+, Max, Spotify).
+* **Detección inteligente de IP LAN:** filtra adaptadores virtuales (`vEthernet`, `WSL`, `Docker`, `Hyper-V`, `VMware`, `VirtualBox`, `Tailscale`) para mostrar la IP real del Wi-Fi/Ethernet en el QR.
+* **Mandos ampliados y configuración viva:** soporte para **PS4**, **PS5 DualSense**, **Xbox**, **Nintendo Switch Pro**, **8BitDo**, **Logitech** y **Razer**; botones reales de **Favoritos** (`□`/`X`) y **Volumen PC** (`L2`/`R2`), **Inicio automático con Windows**, `fullscreen_on_start`, velocidad **Air-Mouse** configurable y ajustes **GPU (`Host` / `ANGLE D3D11`) + RAM (`2/4/6 GB`)** para Android TV.
+
+### Menús y App Móvil `WinTV-Remote.apk` v2.0.0
+* **Barra superior optimizada de 5 pestañas:** eliminada la pestaña redundante `Control Celular`; el QR y estado LAN viven en **Ajustes** accesibles en 1 clic desde la píldora superior `QR Móvil / Celular`.
+* **Carrusel de Favoritos en Inicio** sincronizado con disco y mando.
+* **Móvil `v2.0.0`:** estado en vivo de Android TV con botones rápidos **`Encender Android TV`** / `Apagar`, ping keep-alive cada 20s, toast de confirmación en pantalla y mapeo corregido en **Mando Pro** (`L2/R2` = Volumen, `□/X` = Favorito).
+
 ## [v1.4.1] — Navegación Espacial Coherente en WinTV PC y Foco Remoto Visible
 
 ### Novedades y correcciones

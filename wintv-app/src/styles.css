@@ -161,10 +161,26 @@ textarea {
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.8);
   border: 1px solid var(--border);
+  color: inherit;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+button.status-pill {
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+
+button.status-pill:hover,
+button.status-pill:focus-visible,
+button.status-pill:focus,
+button.status-pill.tv-focused {
+  outline: none;
+  border-color: var(--focus-ring);
+  background: rgba(56, 189, 248, 0.18);
+  transform: scale(1.03);
 }
 
 .status-pill.ok {

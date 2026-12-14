@@ -98,10 +98,67 @@ enum RemoteCmd {
     Ping,
 }
 
-pub fn detect_lan_ip() -> String {
-    local_ip_address::local_ip()
-        .map(|ip| ip.to_string())
-        .unwrap_or_else(|_| "127.0.0.1".to_string())
+pub fn detect_lan_ips() -> Vec<String> {
+    let mut scored: Vec<(i32, String)> = Vec::new();
+    if let Ok(ifaces) = local_ip_address::list_afinet_netifas() {
+        for (name, ip) in ifaces {
+            let std::net::IpAddr::V4(v4) = ip else {
+                continue;
+            };
+            if v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() {
+                continue;
+            }
+            let lower = name.to_lowercase();
+            let is_virtual = [
+                "vethernet",
+                "wsl",
+                "docker",
+                "hyper-v",
+                "virtualbox",
+                "vbox",
+                "vmware",
+                "tailscale",
+                "zerotier",
+                "wireguard",
+                "radmin",
+                "hamachi",
+                "loopback",
+            ]
+            .iter()
+            .any(|kw| lower.contains(kw));
+            if is_virtual {
+                continue;
+            }
+            let mut score = 0;
+            if lower.contains("wi-fi") || lower.contains("wifi") || lower.contains("wlan") {
+                score += 40;
+            } else if lower.contains("ethernet") || lower.contains("realtek") || lower.contains("intel") {
+                score += 30;
+            }
+            let octets = v4.octets();
+            if octets[0] == 192 && octets[1] == 168 {
+                score += 20;
+            } else if octets[0] == 10 {
+                score += 10;
+            }
+            scored.push((score, v4.to_string()));
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut out: Vec<String> = Vec::new();
+    for (_, ip) in scored {
+        if !out.contains(&ip) {
+            out.push(ip);
+        }
+    }
+    if out.is_empty() {
+        if let Ok(ip) = local_ip_address::local_ip() {
+            out.push(ip.to_string());
+        } else {
+            out.push("127.0.0.1".to_string());
+        }
+    }
+    out
 }
 
 pub fn spawn_remote_server(state: AppState) {
@@ -436,7 +493,7 @@ const WEB_REMOTE_HTML: &str = r#"<!doctype html>
 </head>
 <body>
 <header>
-  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v1.4.1</span></div>
+  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v2.0</span></div>
   <span id="status" class="badge off">Conectando...</span>
 </header>
 <main>

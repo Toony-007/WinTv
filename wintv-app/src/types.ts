@@ -26,6 +26,9 @@ export interface WinTvConfig {
   avd_name: string;
   android_audio_mode: string;
   android_audio_level: number;
+  streaming_drm_external: boolean;
+  android_gpu_mode: string;
+  android_ram_mb: number;
   streaming_apps: StreamingApp[];
   custom_apps: CustomApp[];
   favorites: string[];
@@ -34,7 +37,7 @@ export interface WinTvConfig {
 export interface PcGame {
   id: string;
   name: string;
-  source: "steam" | "epic" | "custom" | string;
+  source: "steam" | "epic" | "gog" | "xbox" | "ubisoft" | "custom" | string;
   launch_target: string;
   args?: string | null;
   artwork?: string | null;
@@ -65,9 +68,9 @@ export interface AndroidApp {
 
 export interface RemotePairingInfo {
   ip: string;
+  all_ips: string[];
   port: number;
   url: string;
-  qr_svg: string;
   clients_connected: number;
 }
 
@@ -80,7 +83,7 @@ export interface GamepadInfo {
 export interface DashboardData {
   version: string;
   config: WinTvConfig;
-  games: VecLike<PcGame>;
+  games: PcGame[];
   android_status: AndroidStatus;
   android_apps: AndroidApp[];
   pairing: RemotePairingInfo;
@@ -88,11 +91,10 @@ export interface DashboardData {
   gamepad_name?: string | null;
   gamepad_kind: "none" | "playstation" | "xbox" | "generic" | string;
   air_mouse: boolean;
+  autostart: boolean;
 }
 
-type VecLike<T> = T[];
-
-export type NavTab = "home" | "games" | "streaming" | "android" | "remote" | "settings";
+export type NavTab = "home" | "games" | "streaming" | "android" | "settings";
 
 export interface FocusedPreview {
   title: string;
@@ -102,4 +104,5 @@ export interface FocusedPreview {
   artwork?: string | null;
   launchKind?: string;
   launchId?: string;
+  favId?: string;
 }

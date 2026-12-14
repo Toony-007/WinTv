@@ -65,11 +65,6 @@ export function GamepadView({
     sendCmd({ type: "media", action });
   };
 
-  const mouseClick = (button: "left" | "right") => {
-    vibe();
-    sendCmd({ type: "mouse_click", button });
-  };
-
   const stickSize = landscape ? 116 : 122;
 
   const renderDpad = () => (
@@ -103,7 +98,7 @@ export function GamepadView({
             △
           </button>
           <div />
-          <button className="gp-btn gp-ps-sq" onPointerDown={() => mouseClick("right")}>
+          <button className="gp-btn gp-ps-sq" onPointerDown={() => dpad("favorite")}>
             □
           </button>
           <div />
@@ -127,7 +122,7 @@ export function GamepadView({
           Y
         </button>
         <div />
-        <button className={`gp-btn ${prefix}-x`} onPointerDown={() => mouseClick("right")}>
+        <button className={`gp-btn ${prefix}-x`} onPointerDown={() => dpad("favorite")}>
           X
         </button>
         <div />
@@ -181,8 +176,8 @@ export function GamepadView({
       {/* Shoulder triggers & bumpers */}
       <div className="gp-shoulders">
         <div className="gp-shoulder-pair">
-          <button className="gp-bumper" onPointerDown={() => mouseClick("right")}>
-            {skin === "ps" ? "L2" : "LT"}
+          <button className="gp-bumper" onPointerDown={() => media("vol_down")}>
+            {skin === "ps" ? "L2 · Vol-" : "LT · Vol-"}
           </button>
           <button className="gp-bumper" onPointerDown={() => dpad("tab_left")}>
             {skin === "ps" ? "L1" : "LB"}
@@ -192,8 +187,8 @@ export function GamepadView({
           <button className="gp-bumper" onPointerDown={() => dpad("tab_right")}>
             {skin === "ps" ? "R1" : "RB"}
           </button>
-          <button className="gp-bumper" onPointerDown={() => mouseClick("left")}>
-            {skin === "ps" ? "R2" : "RT"}
+          <button className="gp-bumper" onPointerDown={() => media("vol_up")}>
+            {skin === "ps" ? "R2 · Vol+" : "RT · Vol+"}
           </button>
         </div>
       </div>
@@ -288,15 +283,9 @@ export function GamepadView({
                 {skin === "ps" ? "OPTIONS · ⏯" : skin === "x360" ? "START · ⏯" : "MENU · ⏯"}
               </button>
             </div>
-            <button
-              className="gp-touchpad-mini"
-              onClick={() => {
-                vibe();
-                sendCmd({ type: "toggle_air_mouse" });
-              }}
-            >
-              Touchpad · Activar/Desactivar Air-Mouse
-            </button>
+            <div className="gp-hint-mini">
+              L1/R1: Pestañas · L2/R2: Volumen · {skin === "ps" ? "□: Favorito" : "X: Favorito"}
+            </div>
           </div>
 
           <div className="gp-port-sticks">

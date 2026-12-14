@@ -32,11 +32,21 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 static ANDROID_FULLSCREEN: AtomicBool = AtomicBool::new(true);
-static ADB_SHELL_PIPE: OnceLock<Mutex<Option<(PathBuf, ChildStdin)>>> = OnceLock::new();
+static ADB_SHELL_PIPE: OnceLock<Mutex<Option<(PathBuf, Child, ChildStdin)>>> = OnceLock::new();
 static SCRCPY_AUDIO_CHILD: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
 
-fn adb_pipe() -> &'static Mutex<Option<(PathBuf, ChildStdin)>> {
+fn adb_pipe() -> &'static Mutex<Option<(PathBuf, Child, ChildStdin)>> {
     ADB_SHELL_PIPE.get_or_init(|| Mutex::new(None))
+}
+
+pub fn stop_adb_pipe() {
+    if let Ok(mut guard) = adb_pipe().lock() {
+        if let Some((_, mut child, stdin)) = guard.take() {
+            drop(stdin);
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
 }
 
 fn scrcpy_child() -> &'static Mutex<Option<Child>> {
@@ -253,7 +263,7 @@ fn avd_exists_on_disk(avd_name: &str) -> bool {
     false
 }
 
-pub fn ensure_clean_avd_config(avd_name: &str) {
+pub fn ensure_clean_avd_config(avd_name: &str, gpu_mode: &str, ram_mb: u32) {
     let Some(home) = dirs::home_dir() else {
         return;
     };
@@ -272,16 +282,21 @@ pub fn ensure_clean_avd_config(avd_name: &str) {
         / 2)
     .clamp(4, 6)
     .to_string();
+    let ram_str = ram_mb.clamp(2048, 8192).to_string();
+    let gpu_clean = match gpu_mode {
+        "angle_d3d11" | "swiftshader_indirect" | "host" => gpu_mode,
+        _ => "host",
+    };
 
     let mut overrides: HashMap<&str, &str> = HashMap::new();
     overrides.insert("showDeviceFrame", "no");
     overrides.insert("skin.dynamic", "no");
     overrides.insert("hw.initialOrientation", "landscape");
     overrides.insert("PlayStore.enabled", "yes");
-    overrides.insert("hw.ramSize", "4096");
+    overrides.insert("hw.ramSize", &ram_str);
     overrides.insert("hw.cpu.ncore", &cores);
     overrides.insert("hw.gpu.enabled", "yes");
-    overrides.insert("hw.gpu.mode", "host");
+    overrides.insert("hw.gpu.mode", gpu_clean);
     overrides.insert("hw.keyboard", "yes");
     overrides.insert("hw.dPad", "yes");
     overrides.insert("hw.audioOutput", "yes");
@@ -332,12 +347,20 @@ fn run_adb(sdk: &Path, args: &[&str]) -> Result<String, String> {
 
 fn send_adb_shell_fast(sdk: &Path, line: &str) -> bool {
     let mut guard = adb_pipe().lock().unwrap();
-    if let Some((ref cached_sdk, ref mut stdin)) = *guard {
-        if cached_sdk == sdk && writeln!(stdin, "{}", line).is_ok() && stdin.flush().is_ok() {
+    if let Some((ref cached_sdk, ref mut child, ref mut stdin)) = *guard {
+        if cached_sdk == sdk
+            && matches!(child.try_wait(), Ok(None))
+            && writeln!(stdin, "{}", line).is_ok()
+            && stdin.flush().is_ok()
+        {
             return true;
         }
     }
-    *guard = None;
+    if let Some((_, mut old_child, old_stdin)) = guard.take() {
+        drop(old_stdin);
+        let _ = old_child.kill();
+        let _ = old_child.wait();
+    }
 
     let adb = adb_exe(sdk);
     if !adb.exists() {
@@ -353,10 +376,12 @@ fn send_adb_shell_fast(sdk: &Path, line: &str) -> bool {
     {
         if let Some(mut stdin) = child.stdin.take() {
             if writeln!(stdin, "{}", line).is_ok() && stdin.flush().is_ok() {
-                *guard = Some((sdk.to_path_buf(), stdin));
+                *guard = Some((sdk.to_path_buf(), child, stdin));
                 return true;
             }
         }
+        let _ = child.kill();
+        let _ = child.wait();
     }
     false
 }
@@ -796,15 +821,12 @@ pub fn set_android_volume_max(override_path: Option<&str>) -> Result<String, Str
     Ok("Volumen Android TV al 100% (15/15).".into())
 }
 
-pub fn calibrate_android_audio(override_path: Option<&str>, _target_level: u8) -> Result<String, String> {
-    set_android_volume_max(override_path)
-}
-
 pub fn start_emulator(
     override_path: Option<&str>,
     avd_name: &str,
     audio_mode: &str,
-    _audio_level: u8,
+    gpu_mode: &str,
+    ram_mb: u32,
 ) -> Result<String, String> {
     let wins = enumerate_visible_windows();
     if let Some((hwnd, emu_pid)) = find_main_emulator_window(&wins) {
@@ -832,7 +854,12 @@ pub fn start_emulator(
         ));
     }
 
-    ensure_clean_avd_config(avd_name);
+    let gpu_clean = match gpu_mode {
+        "angle_d3d11" | "swiftshader_indirect" | "host" => gpu_mode,
+        _ => "host",
+    };
+
+    ensure_clean_avd_config(avd_name, gpu_clean, ram_mb);
     ANDROID_FULLSCREEN.store(true, Ordering::Relaxed);
 
     let mut cmd = Command::new(emu);
@@ -840,7 +867,11 @@ pub fn start_emulator(
         "-avd",
         avd_name,
         "-gpu",
-        "host",
+        gpu_clean,
+        "-netdelay",
+        "none",
+        "-netspeed",
+        "full",
         "-no-boot-anim",
         "-no-snapshot-save",
     ]);
@@ -939,9 +970,7 @@ pub fn start_emulator(
 
 pub fn stop_emulator(override_path: Option<&str>) -> Result<String, String> {
     stop_scrcpy_audio();
-    if let Ok(mut guard) = adb_pipe().lock() {
-        *guard = None;
-    }
+    stop_adb_pipe();
     let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
     let _ = run_adb(&sdk, &["emu", "kill"]);
     Ok("Android TV detenido.".into())
@@ -1047,12 +1076,13 @@ pub fn launch_app(
     override_path: Option<&str>,
     avd_name: &str,
     audio_mode: &str,
-    audio_level: u8,
+    gpu_mode: &str,
+    ram_mb: u32,
     package: &str,
 ) -> Result<String, String> {
     let sdk = find_sdk_root(override_path).ok_or("Android SDK no encontrado.")?;
     if active_emulator_serial(&sdk).is_none() {
-        start_emulator(override_path, avd_name, audio_mode, audio_level)?;
+        start_emulator(override_path, avd_name, audio_mode, gpu_mode, ram_mb)?;
         let mut ready = false;
         for _ in 0..70 {
             std::thread::sleep(Duration::from_millis(500));
@@ -1064,7 +1094,7 @@ pub fn launch_app(
         if !ready {
             return Err("Android TV está arrancando; vuelve a tocar la app en unos segundos.".into());
         }
-        let _ = calibrate_android_audio(override_path, audio_level);
+        let _ = set_android_volume_max(override_path);
     }
 
     if ANDROID_FULLSCREEN.load(Ordering::Relaxed) {
@@ -1162,7 +1192,7 @@ Write-Host '=== WinTV: Instalador del motor Android TV + Google Play Store ===' 
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 $cmdline = "$sdk\cmdline-tools\latest"
 if (-not (Test-Path "$cmdline\bin\sdkmanager.bat")) {{
-  Write-Host '[1/4] Descargando Android Command-Line Tools...'
+  Write-Host '[1/5] Descargando Android Command-Line Tools...'
   New-Item -ItemType Directory -Force -Path "$sdk\cmdline-tools" | Out-Null
   $zip = "$env:TEMP\cmdline-tools.zip"
   Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-13114758_latest.zip' -OutFile $zip
@@ -1177,9 +1207,9 @@ if (-not (Test-Path "$cmdline\bin\sdkmanager.bat")) {{
 $env:ANDROID_HOME = $sdk
 $sdkmgr = "$cmdline\bin\sdkmanager.bat"
 $avdmgr = "$cmdline\bin\avdmanager.bat"
-Write-Host '[2/4] Aceptando licencias...'
+Write-Host '[2/5] Aceptando licencias...'
 1..30 | ForEach-Object {{ 'y' }} | & $sdkmgr --licenses | Out-Null
-Write-Host '[3/4] Descargando Google TV + Emulator + ADB (puede tardar varios minutos)...'
+Write-Host '[3/5] Descargando Google TV + Emulator + ADB (puede tardar varios minutos)...'
 & $sdkmgr 'platform-tools' 'emulator' 'system-images;android-36;google-tv;x86_64'
 Write-Host '[4/5] Creando perfil {avd}...'
 'no' | & $avdmgr create avd --force --name '{avd}' --package 'system-images;android-36;google-tv;x86_64' --device 'tv_1080p'
@@ -1221,4 +1251,17 @@ Read-Host 'Presiona Enter para cerrar'
         .spawn()
         .map_err(|e| e.to_string())?;
     Ok("Asistente de instalación de Android TV abierto.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_android_music_volume;
+
+    #[test]
+    fn test_parse_android_music_volume() {
+        assert_eq!(parse_android_music_volume("[STREAM_MUSIC]\n   Mute: false\n   volume is 11 in range [0..15]\n"), Some(11));
+        assert_eq!(parse_android_music_volume("volume is 15 in range [0..15]"), Some(15));
+        assert_eq!(parse_android_music_volume("volume is 0 in range [0..15]"), Some(0));
+        assert_eq!(parse_android_music_volume("no volume output"), None);
+    }
 }

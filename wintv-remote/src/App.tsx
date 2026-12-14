@@ -40,6 +40,12 @@ interface CatalogResponse {
   android: Array<{ package: string; name: string; is_store: boolean }>;
 }
 
+interface ServerInfo {
+  host: string;
+  version: string;
+  android_running: boolean;
+}
+
 declare global {
   interface Window {
     WinTVNative?: {
@@ -83,11 +89,36 @@ export default function App() {
   const [skin, setSkin] = useState<ControllerSkin>("ps");
   const [landscape, setLandscape] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const lastTouch = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const lastScrollY = useRef<number | null>(null);
   const lastMoveSent = useRef<number>(0);
+
+  const notifyAction = useCallback((msg: string) => {
+    setActionToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setActionToast(null);
+      toastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  const fetchServerInfo = useCallback(async () => {
+    if (!baseUrl) return;
+    try {
+      const res = await fetch(`${baseUrl}/api/info`);
+      const info = (await res.json()) as ServerInfo;
+      setServerInfo(info);
+    } catch {
+      // ignore transient network check
+    }
+  }, [baseUrl]);
 
   const vibe = useCallback((ms = 12) => {
     if (navigator.vibrate) navigator.vibrate(ms);
@@ -127,6 +158,7 @@ export default function App() {
         ws.onopen = () => {
           setConnected(true);
           setStatusMsg(null);
+          fetchServerInfo();
         };
         ws.onclose = () => {
           setConnected(false);
@@ -143,12 +175,24 @@ export default function App() {
     };
 
     openWs();
+    const heartbeat = window.setInterval(() => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "ping" }));
+      }
+    }, 20000);
+    const infoPoll = window.setInterval(() => {
+      fetchServerInfo();
+    }, 15000);
+
     return () => {
       closedByUs = true;
       if (retryTimer) clearTimeout(retryTimer);
+      window.clearInterval(heartbeat);
+      window.clearInterval(infoPoll);
       wsRef.current?.close();
     };
-  }, [baseUrl]);
+  }, [baseUrl, fetchServerInfo]);
 
   const loadCatalog = useCallback(async () => {
     if (!baseUrl) return;
@@ -334,12 +378,14 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {actionToast && <div className="remote-toast">{actionToast}</div>}
+
       {!landscape && (
         <header className="topbar">
           <div className="brand">
             <Tv size={19} color="#38bdf8" />
             <span>WinTV</span>
-            <span className="brand-ver">v1.4.1</span>
+            <span className="brand-ver">v2.0</span>
           </div>
           <div className="topbar-right">
             {tab !== "tv" && tab !== "apps" && (
@@ -392,14 +438,62 @@ export default function App() {
 
             {controlView === "android" ? (
               <>
+                <div className="android-state-bar">
+                  <div>
+                    <span
+                      className={`android-state-dot ${
+                        serverInfo?.android_running ? "on" : "off"
+                      }`}
+                    />
+                    <strong>
+                      {serverInfo?.android_running ? "Android TV activo" : "Android TV en espera"}
+                    </strong>
+                  </div>
+                  {serverInfo?.android_running ? (
+                    <button
+                      className="btn compact"
+                      onClick={() => {
+                        launch("android_stop", "stop");
+                        notifyAction("Deteniendo Android TV...");
+                        window.setTimeout(fetchServerInfo, 2000);
+                      }}
+                    >
+                      Apagar
+                    </button>
+                  ) : (
+                    <button
+                      className="btn compact emerald"
+                      onClick={() => {
+                        launch("android_tv", "start");
+                        notifyAction("Encendiendo Android TV...");
+                        window.setTimeout(fetchServerInfo, 3000);
+                      }}
+                    >
+                      ▶ Encender Android TV
+                    </button>
+                  )}
+                </div>
+
                 <div className="grid-3">
-                  <button className="btn emerald" onClick={() => dpad("android_home", "android")}>
+                  <button
+                    className="btn emerald"
+                    onClick={() => {
+                      dpad("android_home", "android");
+                      notifyAction("Home Google TV");
+                    }}
+                  >
                     <Home size={15} /> Home TV
                   </button>
                   <button className="btn" onClick={() => dpad("recents", "android")}>
                     <Layers size={15} /> Recientes
                   </button>
-                  <button className="btn teal" onClick={() => dpad("android_settings", "android")}>
+                  <button
+                    className="btn teal"
+                    onClick={() => {
+                      dpad("android_settings", "android");
+                      notifyAction("Abriendo Ajustes TV");
+                    }}
+                  >
                     <Settings size={15} /> Ajustes TV
                   </button>
                 </div>
@@ -473,6 +567,7 @@ export default function App() {
                         onClick={() => {
                           vibe(18);
                           sendCmd({ type: "boost_android_audio" });
+                          notifyAction("Volumen Android TV al 100%");
                         }}
                       >
                         100%
@@ -813,6 +908,8 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {actionToast && <div className="remote-toast">{actionToast}</div>}
 
       {!landscape && (
         <nav className="bottom-nav">
