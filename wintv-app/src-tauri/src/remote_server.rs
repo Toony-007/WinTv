@@ -12,7 +12,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
     Arc, Mutex,
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tower_http::cors::CorsLayer;
 
 use crate::android_tv::{self, AndroidApp};
@@ -255,8 +255,27 @@ fn dispatch_cmd(st: &AppState, cmd: RemoteCmd) {
                 std::thread::spawn(move || {
                     android_tv::send_key(sdk.as_deref(), &action);
                 });
+            } else if target.as_deref() == Some("wintv") {
+                if input_win::is_tv_child_foreground(&st.app).is_some()
+                    && !matches!(action.as_str(), "tab_left" | "tab_right")
+                {
+                    input_win::send_key_action(&action);
+                } else {
+                    if !input_win::is_wintv_focused(&st.app) {
+                        input_win::bring_wintv_to_front(&st.app);
+                    }
+                    if let Some(w) = st.app.get_webview_window("main") {
+                        let _ = w.emit("remote-nav", action);
+                    } else {
+                        let _ = st.app.emit("remote-nav", action);
+                    }
+                }
             } else if input_win::is_wintv_focused(&st.app) {
-                let _ = st.app.emit("remote-nav", action);
+                if let Some(w) = st.app.get_webview_window("main") {
+                    let _ = w.emit("remote-nav", action);
+                } else {
+                    let _ = st.app.emit("remote-nav", action);
+                }
             } else {
                 input_win::send_key_action(&action);
             }
@@ -267,8 +286,15 @@ fn dispatch_cmd(st: &AppState, cmd: RemoteCmd) {
                 std::thread::spawn(move || {
                     android_tv::send_text(sdk.as_deref(), &value);
                 });
-            } else if input_win::is_wintv_focused(&st.app) {
-                let _ = st.app.emit("remote-text", value);
+            } else if (target.as_deref() == Some("wintv")
+                && input_win::is_tv_child_foreground(&st.app).is_none())
+                || input_win::is_wintv_focused(&st.app)
+            {
+                if let Some(w) = st.app.get_webview_window("main") {
+                    let _ = w.emit("remote-text", value);
+                } else {
+                    let _ = st.app.emit("remote-text", value);
+                }
             } else {
                 input_win::send_unicode_text(&value);
             }
@@ -410,7 +436,7 @@ const WEB_REMOTE_HTML: &str = r#"<!doctype html>
 </head>
 <body>
 <header>
-  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v1.4</span></div>
+  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v1.4.1</span></div>
   <span id="status" class="badge off">Conectando...</span>
 </header>
 <main>
@@ -472,8 +498,8 @@ const WEB_REMOTE_HTML: &str = r#"<!doctype html>
       </div>
       <div class="row">
         <button class="btn" onclick="dpad('back','wintv')">↩ Atrás</button>
+        <button class="btn" onclick="dpad('menu','wintv')">⚙ Ajustes</button>
         <button class="btn" onclick="media('play_pause','wintv')">⏯ Play</button>
-        <button class="btn" onclick="send({type:'toggle_air_mouse'})">Air-Mouse</button>
       </div>
       <div>
         <span class="lbl">Volumen Windows (PC)</span>

@@ -4,10 +4,10 @@
 
 **Convierte cualquier PC con Windows 10/11 en un centro Smart TV, consola de juegos nativos y Android TV / Google TV con Play Store, ejecutable como un `.exe` normal sin particiones ni reinicios.**
 
-[![Release](https://img.shields.io/badge/Release-v1.4.0-0ea5e9?style=for-the-badge)](releases/v1.4.0/)
-[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows)](releases/v1.4.0/)
+[![Release](https://img.shields.io/badge/Release-v1.4.1-0ea5e9?style=for-the-badge)](releases/v1.4.1/)
+[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows)](releases/v1.4.1/)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-f97316?style=for-the-badge)](wintv-app/)
-[![Android Remote](https://img.shields.io/badge/WinTV--Remote-APK%20v1.4.0-10b981?style=for-the-badge&logo=android)](releases/v1.4.0/)
+[![Android Remote](https://img.shields.io/badge/WinTV--Remote-APK%20v1.4.1-10b981?style=for-the-badge&logo=android)](releases/v1.4.1/)
 [![License](https://img.shields.io/badge/License-MIT-8b5cf6?style=for-the-badge)](LICENSE)
 
 </div>
@@ -29,7 +29,8 @@
 
 | Versión | Instalador / Ejecutable Windows | App Android | Destacado |
 | :--- | :--- | :--- | :--- |
-| **`v1.4.0` (Actual)** | [`WinTV-1.4.0-Setup.exe`](releases/v1.4.0/WinTV-1.4.0-Setup.exe) · [`WinTV-1.4.0.exe`](releases/v1.4.0/WinTV-1.4.0.exe) | [`WinTV-Remote-1.4.0.apk`](releases/v1.4.0/WinTV-Remote-1.4.0.apk) | **Control móvil segmentado (Android TV / WinTV PC), volumen independiente, Ajustes TV y audio directo 100%** |
+| **`v1.4.1` (Actual)** | [`WinTV-1.4.1-Setup.exe`](releases/v1.4.1/WinTV-1.4.1-Setup.exe) · [`WinTV-1.4.1.exe`](releases/v1.4.1/WinTV-1.4.1.exe) | [`WinTV-Remote-1.4.1.apk`](releases/v1.4.1/WinTV-Remote-1.4.1.apk) | **Navegación espacial coherente, foco remoto siempre visible y vista WinTV PC limpia** |
+| `v1.4.0` | [`WinTV-1.4.0-Setup.exe`](releases/v1.4.0/WinTV-1.4.0-Setup.exe) · [`WinTV-1.4.0.exe`](releases/v1.4.0/WinTV-1.4.0.exe) | [`WinTV-Remote-1.4.0.apk`](releases/v1.4.0/WinTV-Remote-1.4.0.apk) | Control móvil segmentado (Android TV / WinTV PC), volumen independiente, Ajustes TV y audio directo 100% |
 | `v1.3.0` | [`WinTV-1.3.0-Setup.exe`](releases/v1.3.0/WinTV-1.3.0-Setup.exe) · [`WinTV-1.3.0.exe`](releases/v1.3.0/WinTV-1.3.0.exe) | [`WinTV-Remote-1.3.0.apk`](releases/v1.3.0/WinTV-Remote-1.3.0.apk) | Puente de Audio Digital WASAPI (cero estática) |
 | `v1.2.1` | [`WinTV-1.2.1-Setup.exe`](releases/v1.2.1/WinTV-1.2.1-Setup.exe) · [`WinTV-1.2.1.exe`](releases/v1.2.1/WinTV-1.2.1.exe) | [`WinTV-Remote-1.2.0.apk`](releases/v1.2.0/WinTV-Remote-1.2.0.apk) | UI responsiva `<1380px` y calibración 48 kHz |
 | `v1.2.0` | [`WinTV-1.2.0-Setup.exe`](releases/v1.2.0/WinTV-1.2.0-Setup.exe) · [`WinTV-1.2.0.exe`](releases/v1.2.0/WinTV-1.2.0.exe) | [`WinTV-Remote-1.2.0.apk`](releases/v1.2.0/WinTV-Remote-1.2.0.apk) | Mando PS4 DualShock 4 al 100%, `F11` multi-monitor, UI móvil |
@@ -76,11 +77,11 @@ WinTV detecta tu mando vía XInput / HID Raw Input en Windows y cambia el compor
 
 ---
 
-## 📱 Conectar tu celular (`WinTV-Remote-1.4.0.apk`)
+## 📱 Conectar tu celular (`WinTV-Remote-1.4.1.apk`)
 
 1. Conecta tu PC y tu teléfono a la **misma red Wi-Fi / LAN**.
 2. Abre **WinTV** y entra en la pestaña **Control Celular**.
-3. Instala [`releases/v1.4.0/WinTV-Remote-1.4.0.apk`](releases/v1.4.0/WinTV-Remote-1.4.0.apk) en tu teléfono Android, toca el icono de conexión arriba a la derecha y **escanea el código QR** (o escribe la `IP:8765` mostrada en pantalla).
+3. Instala [`releases/v1.4.1/WinTV-Remote-1.4.1.apk`](releases/v1.4.1/WinTV-Remote-1.4.1.apk) en tu teléfono Android, toca el icono de conexión arriba a la derecha y **escanea el código QR** (o escribe la `IP:8765` mostrada en pantalla).
    * *Alternativa sin instalar APK:* abre `http://<ip-de-tu-pc>:8765` desde el navegador del celular.
 
 > **Firewall de Windows:** la primera vez que ejecutes `WinTV`, Windows te pedirá permiso de red para el puerto TCP `8765`. Marca **Redes privadas** y pulsa **Permitir**.

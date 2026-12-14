@@ -2,6 +2,18 @@
 
 Todos los cambios relevantes de cada release quedan documentados aquí.
 
+## [v1.4.1] — Navegación Espacial Coherente en WinTV PC y Foco Remoto Visible
+
+### Novedades y correcciones
+* **Navegación coherente por todos los botones e inputs de WinTV PC:**
+  * Algoritmo espacial borde-a-borde en [useSpatialNav.ts](wintv-app/src/hooks/useSpatialNav.ts) con prioridad estricta por fila (`left`/`right`) y por fila inmediatamente adyacente (`up`/`down`), sin saltarse filas ni botones envueltos.
+  * Memoria de último foco (`lastFocused`) + sincronización con clase `.tv-focused` para que pulsar **OK** active siempre el elemento resaltado sin perder el foco.
+  * Halo de foco visible tanto con navegación remota (celular/mando) como por teclado/ratón (`.tv-focused` además de `:focus-visible`), e inclusión de controles de ventana e inputs de texto en la navegación.
+* **Enrutamiento garantizado de `WinTV PC` desde el celular:**
+  * Cuando la sub-vista activa es **`WinTV PC`**, `remote_server.rs` trae la ventana principal de WinTV al frente si estaba en segundo plano y envía `remote-nav` / `remote-text` directamente a la ventana `"main"`.
+* **Vista `WinTV PC` más limpia en móvil y Web Remote v1.4.1:**
+  * Eliminado el botón redundante `Ratón` de la vista `WinTV PC` (ya existe la pestaña dedicada `Ratón/Tec`), dejando la fila equilibrada con **`Atrás`**, **`Ajustes`** y **`Play/Pausa`**.
+
 ## [v1.4.0] — Audio Directo al 100%, Control Móvil Segmentado y Ajustes TV
 
 ### Novedades y correcciones

@@ -12,6 +12,8 @@ export type NavCommand =
   | "tab_left"
   | "tab_right";
 
+let lastFocused: HTMLElement | null = null;
+
 export function getFocusableElements(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-nav="true"]')).filter((el) => {
     const style = window.getComputedStyle(el);
@@ -21,21 +23,53 @@ export function getFocusableElements(): HTMLElement[] {
   });
 }
 
+function setFocusedNavElement(el: HTMLElement | null) {
+  document.querySelectorAll<HTMLElement>(".tv-focused").forEach((prev) => {
+    if (prev !== el) {
+      prev.classList.remove("tv-focused");
+    }
+  });
+  if (!el || !el.isConnected) {
+    return;
+  }
+  el.classList.add("tv-focused");
+  lastFocused = el;
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+}
+
 export function focusFirstContentElement() {
   const items = getFocusableElements();
   const preferred =
     items.find((el) => !el.closest(".tv-nav") && !el.closest(".tv-win-controls")) || items[0];
   if (preferred) {
-    preferred.focus();
+    setFocusedNavElement(preferred);
   }
+}
+
+function intervalOverlap(a1: number, a2: number, b1: number, b2: number): number {
+  return Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
+}
+
+function intervalGap(a1: number, a2: number, b1: number, b2: number): number {
+  if (a2 < b1) return b1 - a2;
+  if (b2 < a1) return a1 - b2;
+  return 0;
 }
 
 function moveSpatial(dir: "up" | "down" | "left" | "right") {
   const items = getFocusableElements();
   if (items.length === 0) return;
 
-  const current = document.activeElement as HTMLElement | null;
-  if (!current || !items.includes(current)) {
+  const active = document.activeElement as HTMLElement | null;
+  const current =
+    active && items.includes(active)
+      ? active
+      : lastFocused && lastFocused.isConnected && items.includes(lastFocused)
+      ? lastFocused
+      : null;
+
+  if (!current) {
     focusFirstContentElement();
     return;
   }
@@ -47,50 +81,75 @@ function moveSpatial(dir: "up" | "down" | "left" | "right") {
   let best: HTMLElement | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
 
-  for (const el of items) {
-    if (el === current) continue;
-    const r = el.getBoundingClientRect();
-    const ex = r.left + r.width / 2;
-    const ey = r.top + r.height / 2;
-    const dx = ex - cx;
-    const dy = ey - cy;
+  if (dir === "left" || dir === "right") {
+    // Pass 1: prefer items strictly in the same visual row (vertical overlap or tight center alignment)
+    for (const el of items) {
+      if (el === current) continue;
+      const r = el.getBoundingClientRect();
+      const ex = r.left + r.width / 2;
+      const ey = r.top + r.height / 2;
 
-    let valid = false;
-    let primary = 0;
-    let secondary = 0;
+      const inDir =
+        dir === "left" ? ex < cx - 8 && r.left < cr.left - 4 : ex > cx + 8 && r.right > cr.right + 4;
+      if (!inDir) continue;
 
-    if (dir === "left" && dx < -12) {
-      valid = true;
-      primary = -dx;
-      secondary = Math.abs(dy);
-    } else if (dir === "right" && dx > 12) {
-      valid = true;
-      primary = dx;
-      secondary = Math.abs(dy);
-    } else if (dir === "up" && dy < -12) {
-      valid = true;
-      primary = -dy;
-      secondary = Math.abs(dx);
-    } else if (dir === "down" && dy > 12) {
-      valid = true;
-      primary = dy;
-      secondary = Math.abs(dx);
+      const vOverlap = intervalOverlap(cr.top, cr.bottom, r.top, r.bottom);
+      const maxH = Math.max(cr.height, r.height);
+      if (vOverlap <= 0 && Math.abs(ey - cy) > maxH * 0.75) continue;
+
+      const gapX = dir === "left" ? Math.max(0, cr.left - r.right) : Math.max(0, r.left - cr.right);
+      const gapY = intervalGap(cr.top, cr.bottom, r.top, r.bottom);
+      const score = gapX + gapY * 3.0 + Math.abs(ey - cy) * 0.4;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
     }
 
-    if (!valid) continue;
+    // Pass 2: fallback for staggered grids / cards within nearby vertical band
+    if (!best) {
+      for (const el of items) {
+        if (el === current) continue;
+        const r = el.getBoundingClientRect();
+        const ex = r.left + r.width / 2;
+        const ey = r.top + r.height / 2;
 
-    // Extra preference for staying inside horizontal rows on left/right
-    const penalty = dir === "left" || dir === "right" ? secondary * 4.2 : secondary * 2.2;
-    const score = primary + penalty;
-    if (score < bestScore) {
-      bestScore = score;
-      best = el;
+        const inDir =
+          dir === "left" ? ex < cx - 8 && r.left < cr.left - 4 : ex > cx + 8 && r.right > cr.right + 4;
+        if (!inDir || Math.abs(ey - cy) >= 220) continue;
+
+        const score = Math.abs(ex - cx) + Math.abs(ey - cy) * 4.5;
+        if (score < bestScore) {
+          bestScore = score;
+          best = el;
+        }
+      }
+    }
+  } else {
+    // Vertical navigation: edge-to-edge distance heavily favors the immediately adjacent row
+    for (const el of items) {
+      if (el === current) continue;
+      const r = el.getBoundingClientRect();
+      const ex = r.left + r.width / 2;
+      const ey = r.top + r.height / 2;
+
+      const inDir =
+        dir === "down" ? ey > cy + 8 && r.top > cr.top + 4 : ey < cy - 8 && r.bottom < cr.bottom - 4;
+      if (!inDir) continue;
+
+      const rawGapY = dir === "down" ? Math.max(0, r.top - cr.bottom) : Math.max(0, cr.top - r.bottom);
+      const gapY = rawGapY === 0 ? Math.abs(ey - cy) * 0.35 : rawGapY;
+      const gapX = intervalGap(cr.left, cr.right, r.left, r.right);
+      const score = gapY * 3.0 + gapX * 0.85 + Math.abs(ex - cx) * 0.12;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
     }
   }
 
   if (best) {
-    best.focus();
-    best.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    setFocusedNavElement(best);
   }
 }
 
@@ -102,9 +161,21 @@ export function useSpatialNav(onExtraCommand: (cmd: NavCommand) => void) {
         return;
       }
       if (cmd === "ok") {
+        const items = getFocusableElements();
         const active = document.activeElement as HTMLElement | null;
-        if (active && active.dataset.nav === "true") {
-          active.click();
+        const target =
+          active && active.dataset.nav === "true"
+            ? active
+            : lastFocused && lastFocused.isConnected && items.includes(lastFocused)
+            ? lastFocused
+            : null;
+        if (!target) {
+          focusFirstContentElement();
+          return;
+        }
+        setFocusedNavElement(target);
+        if (target.tagName !== "INPUT" && target.tagName !== "TEXTAREA") {
+          target.click();
         }
         return;
       }
@@ -114,6 +185,17 @@ export function useSpatialNav(onExtraCommand: (cmd: NavCommand) => void) {
   );
 
   useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.dataset?.nav === "true") {
+        document.querySelectorAll<HTMLElement>(".tv-focused").forEach((prev) => {
+          if (prev !== target) prev.classList.remove("tv-focused");
+        });
+        target.classList.add("tv-focused");
+        lastFocused = target;
+      }
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       const isTextInput = tag === "INPUT" || tag === "TEXTAREA";
@@ -157,8 +239,12 @@ export function useSpatialNav(onExtraCommand: (cmd: NavCommand) => void) {
       }
     };
 
+    window.addEventListener("focusin", onFocusIn);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [handleCommand]);
 
   return handleCommand;

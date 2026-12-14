@@ -339,7 +339,7 @@ export default function App() {
           <div className="brand">
             <Tv size={19} color="#38bdf8" />
             <span>WinTV</span>
-            <span className="brand-ver">v1.4</span>
+            <span className="brand-ver">v1.4.1</span>
           </div>
           <div className="topbar-right">
             {tab !== "tv" && tab !== "apps" && (
@@ -551,24 +551,15 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="grid-4">
+                <div className="grid-3">
                   <button className="btn" onClick={() => dpad("back", "wintv")}>
                     <Undo2 size={15} /> Atrás
                   </button>
                   <button className="btn" onClick={() => dpad("menu", "wintv")}>
-                    <Menu size={15} /> Menú
+                    <Settings size={15} /> Ajustes
                   </button>
                   <button className="btn" onClick={() => media("play_pause", "wintv")}>
-                    <Play size={15} /> Play
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      vibe();
-                      sendCmd({ type: "toggle_air_mouse" });
-                    }}
-                  >
-                    <MousePointer2 size={14} /> Ratón
+                    <Play size={15} /> Play/Pausa
                   </button>
                 </div>
 

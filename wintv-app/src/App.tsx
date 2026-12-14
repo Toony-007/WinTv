@@ -132,8 +132,16 @@ export default function App() {
   }, []);
 
   const handleExtraNav = useCallback((cmd: NavCommand) => {
-    if (cmd === "home" || cmd === "back") {
+    if (cmd === "back") {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+        active.blur();
+        return;
+      }
       setTab("home");
+    } else if (cmd === "home") {
+      setTab("home");
+      setTimeout(() => focusFirstContentElement(), 60);
     } else if (cmd === "menu") {
       setTab("settings");
     } else if (cmd === "tab_left") {
@@ -300,7 +308,7 @@ export default function App() {
             <Tv size={20} color="#fff" />
           </div>
           <span>WinTV</span>
-          <span className="tv-brand-ver">v{data?.version || "1.4.0"}</span>
+          <span className="tv-brand-ver">v{data?.version || "1.4.1"}</span>
         </div>
 
         <nav className="tv-nav" aria-label="Menú principal">
@@ -344,6 +352,7 @@ export default function App() {
 
           <div className="tv-win-controls">
             <button
+              data-nav="true"
               className="win-ctrl-btn"
               title="Mover a otra pantalla"
               onClick={() =>
@@ -356,6 +365,7 @@ export default function App() {
             </button>
             {isFullscreen && (
               <button
+                data-nav="true"
                 className="win-ctrl-btn"
                 title="Minimizar WinTV"
                 onClick={() => invoke("power_action", { action: "minimize" })}
@@ -364,6 +374,7 @@ export default function App() {
               </button>
             )}
             <button
+              data-nav="true"
               className="win-ctrl-btn"
               title="Alternar Ventana / Pantalla Completa (F11)"
               onClick={() =>
@@ -376,6 +387,7 @@ export default function App() {
             </button>
             {isFullscreen && (
               <button
+                data-nav="true"
                 className="win-ctrl-btn close"
                 title="Salir de WinTV"
                 onClick={() => invoke("power_action", { action: "exit" })}
@@ -912,6 +924,7 @@ export default function App() {
                 su ruta en este PC.
               </p>
               <input
+                data-nav="true"
                 className="tv-input"
                 placeholder="Ej: C:\Users\TuUsuario\Downloads\app.apk"
                 value={apkPath}
@@ -963,7 +976,7 @@ export default function App() {
         {tab === "settings" && (
           <div className="panel-grid">
             <div className="panel">
-              <h2>Pantalla, Mando y Sistema (WinTV v{data?.version || "1.4.0"})</h2>
+              <h2>Pantalla, Mando y Sistema (WinTV v{data?.version || "1.4.1"})</h2>
               <p>
                 Mando detectado: <strong>{gamepadLabel}</strong>.
                 <br />
@@ -1027,12 +1040,14 @@ export default function App() {
               <h2>Agregar Juego o Programa (.EXE)</h2>
               <p>Añade emuladores, juegos fuera de Steam o programas de Windows.</p>
               <input
+                data-nav="true"
                 className="tv-input"
                 placeholder="Nombre (ej. RetroArch, Minecraft, Chrome)"
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
               />
               <input
+                data-nav="true"
                 className="tv-input"
                 placeholder="Ruta al .exe o URL (ej. C:\Juegos\game.exe)"
                 value={customPath}

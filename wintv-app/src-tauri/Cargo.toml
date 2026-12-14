@@ -1,6 +1,6 @@
 [package]
 name = "wintv"
-version = "1.4.0"
+version = "1.4.1"
 description = "WinTV - Smart TV, Gaming & Android TV Launcher for Windows"
 authors = ["WinTV"]
 edition = "2021"

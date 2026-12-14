@@ -133,7 +133,9 @@ textarea {
   color: #fff;
 }
 
-.tv-nav-btn:focus-visible {
+.tv-nav-btn:focus-visible,
+.tv-nav-btn:focus,
+.tv-nav-btn.tv-focused {
   outline: none;
   border-color: var(--focus-ring);
   background: rgba(56, 189, 248, 0.24);
@@ -213,7 +215,9 @@ textarea {
 }
 
 .win-ctrl-btn:hover,
-.win-ctrl-btn:focus-visible {
+.win-ctrl-btn:focus-visible,
+.win-ctrl-btn:focus,
+.win-ctrl-btn.tv-focused {
   outline: none;
   border-color: var(--focus-ring);
   background: rgba(56, 189, 248, 0.22);
@@ -221,7 +225,9 @@ textarea {
 }
 
 .win-ctrl-btn.close:hover,
-.win-ctrl-btn.close:focus-visible {
+.win-ctrl-btn.close:focus-visible,
+.win-ctrl-btn.close:focus,
+.win-ctrl-btn.close.tv-focused {
   border-color: #f87171;
   background: rgba(220, 38, 38, 0.6);
 }
@@ -421,7 +427,9 @@ textarea {
 }
 
 .tv-card:hover,
-.tv-card:focus-visible {
+.tv-card:focus-visible,
+.tv-card:focus,
+.tv-card.tv-focused {
   outline: none;
   transform: scale(1.05);
   border-color: var(--focus-ring);
@@ -588,11 +596,13 @@ textarea {
 }
 
 .tv-action-btn:hover,
-.tv-action-btn:focus-visible {
+.tv-action-btn:focus-visible,
+.tv-action-btn:focus,
+.tv-action-btn.tv-focused {
   outline: none;
-  transform: scale(1.03);
+  transform: scale(1.04);
   border-color: var(--focus-ring);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.38), 0 8px 22px rgba(2, 132, 199, 0.35);
 }
 
 .tv-input {
@@ -606,9 +616,11 @@ textarea {
   margin-bottom: 10px;
 }
 
-.tv-input:focus {
+.tv-input:focus,
+.tv-input.tv-focused {
   outline: none;
   border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
 }
 
 .qr-panel {
