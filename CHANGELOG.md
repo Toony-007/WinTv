@@ -2,6 +2,31 @@
 
 Todos los cambios relevantes de cada release quedan documentados aquí.
 
+## [v2.2.0] — Instalador Completo con Branding WinTV y Desinstalador Cero Residuos
+
+### Nuevo instalador NSIS profesional (`WinTV-2.2.0-Setup.exe`)
+* **Asistente visual completo y transparente ([installer.nsi](wintv-app/src-tauri/packaging/windows/installer.nsi)):**
+  * **Identidad visual WinTV (alta nitidez DPI):** nuevos bitmaps RGB de doble resolución ([sidebar-install.bmp](wintv-app/src-tauri/packaging/windows/assets/sidebar-install.bmp), [sidebar-uninstall.bmp](wintv-app/src-tauri/packaging/windows/assets/sidebar-uninstall.bmp), [header-install.bmp](wintv-app/src-tauri/packaging/windows/assets/header-install.bmp), [header-uninstall.bmp](wintv-app/src-tauri/packaging/windows/assets/header-uninstall.bmp)) generados sin impacto alguno en el rendimiento de la app.
+  * **Pantalla de Términos de Uso, Transparencia y Licencia MIT obligatoria ([TERMS_AND_LICENSE.txt](wintv-app/src-tauri/packaging/windows/TERMS_AND_LICENSE.txt)):** detalla cada componente que se instala y configura, la política 100 % local sin telemetría y los avisos de licencias de terceros antes de continuar.
+  * **Modo por usuario o para todo el equipo (`installMode: "both"`):** permite instalar en `Archivos de programa\WinTV` o en el perfil del usuario actual, con migración automática y limpia desde instalaciones previas `%LOCALAPPDATA%\WinTV` evitando entradas duplicadas en Windows.
+  * **Selector interactivo de Componentes con descripciones (`Spanish.nsh` / `English.nsh`):**
+    1. `WinTV Desktop 2.2.0 (obligatorio)` + accesos directos en Menú Inicio (`WinTV` y `Desinstalar WinTV`) + metadatos completos (`QuietUninstallString`, `App Paths`).
+    2. `Microsoft Edge WebView2 Runtime (automático)` ([webview2-wintv.nsh](wintv-app/src-tauri/packaging/windows/webview2-wintv.nsh)) — verifica y solo instala si falta.
+    3. `Regla de red Wi-Fi para Control Celular (TCP 8765)` (marcada por defecto).
+    4. `Acceso directo en el Escritorio` (marcado por defecto).
+    5. `Iniciar WinTV al encender Windows` (opcional).
+    6. `Preparar Android TV + Google Play Store al finalizar` (opcional, mediante los flags CLI `--setup-android` / `--setup-android-only` en [lib.rs](wintv-app/src-tauri/src/lib.rs)).
+
+### Desinstalador completo sin carpetas ni archivos residuales
+* **Cierre y desbloqueo garantizado:** detiene limpiamente `wintv.exe` y `scrcpy.exe`, libera el directorio de trabajo actual (`SetOutPath "$TEMP"`) y espera la liberación de handles WebView2 antes de borrar.
+* **Eliminación definitiva de `$INSTDIR` y página de limpieza ([uninstall-cleanup.nsh](wintv-app/src-tauri/packaging/windows/pages/uninstall-cleanup.nsh), [reinstall.nsh](wintv-app/src-tauri/packaging/windows/pages/reinstall.nsh)):**
+  * Elimina ejecutables, `uninstall.exe` y la carpeta de instalación validada (`RMDir /r "$INSTDIR"` + respaldo `/REBOOTOK`), además de corregir el flujo cuando se desinstala desde el asistente de mantenimiento.
+  * Elimina accesos directos de Escritorio/Menú Inicio (tanto en ámbito de equipo como de usuario), regla de Firewall `"WinTV Control Remoto LAN"`, entrada `Run`, `App Paths` y claves de desinstalación.
+  * Opción marcada por defecto para borrar por completo `%APPDATA%\WinTV` (`config.json`), caché WebView2 (`%LOCALAPPDATA%\com.wintv.launcher\EBWebView`), restos heredados en `%LOCALAPPDATA%\WinTV` y claves de registro; más opción adicional para borrar `%LOCALAPPDATA%\WinTV-Runtime` (`scrcpy` + Java 17 portátil).
+
+### Sincronización de versión
+* Sincronizadas las versiones de escritorio (`v2.2.0`), **Web Remote (`v2.2`)** y **`WinTV-Remote-2.2.0.apk`** (`versionCode 9`).
+
 ## [v2.1.0] — Documentación Senior, Instalador Autocontenido y Experiencia Amigable
 
 ### Novedades de compatibilidad (sin herramientas dev en el PC)

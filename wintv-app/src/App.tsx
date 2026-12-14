@@ -491,7 +491,7 @@ export default function App() {
             <Tv size={20} color="#fff" />
           </div>
           <span>WinTV</span>
-          <span className="tv-brand-ver">v{data?.version || "2.1.0"}</span>
+          <span className="tv-brand-ver">v{data?.version || "2.2.0"}</span>
         </div>
 
         <nav className="tv-nav" aria-label="Menú principal">
@@ -1373,7 +1373,7 @@ export default function App() {
         {tab === "settings" && (
           <div className="panel-grid">
             <div className="panel">
-              <h2>Sistema, Mando y Pantalla (WinTV v{data?.version || "2.1.0"})</h2>
+              <h2>Sistema, Mando y Pantalla (WinTV v{data?.version || "2.2.0"})</h2>
 
               <h3>Diagnóstico rápido de tu equipo</h3>
               <div className="btn-row" style={{ marginBottom: 14 }}>

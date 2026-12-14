@@ -460,14 +460,27 @@ fn power_action(app: AppHandle, action: String) {
     }
 }
 
-/// Punto de entrada compartido de Tauri: valida instancia única, prepara estado, registra comandos y limpia procesos al salir.
+/// Punto de entrada compartido de Tauri: valida flags del instalador, instancia única, estado y limpieza al salir.
+///
+/// Soporta los flags CLI invocados desde la pantalla final del instalador NSIS:
+/// - `--setup-android`: abre WinTV normalmente y lanza en 1.5 s el asistente de Android TV en 1 clic.
+/// - `--setup-android-only`: lanza únicamente el asistente de Android TV sin abrir la ventana principal.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--setup-android-only") {
+        let cfg = config::load_config();
+        let _ = android_tv::launch_portable_setup(&cfg.avd_name);
+        return;
+    }
+    let setup_android_on_start = args.iter().any(|a| a == "--setup-android");
+
     if !input_win::acquire_single_instance_or_focus_existing() {
         return;
     }
 
     let cfg = Arc::new(Mutex::new(config::load_config()));
+    let avd_name_for_setup = cfg.lock().unwrap().avd_name.clone();
     let input = InputState::new();
     let remote_clients = Arc::new(AtomicU32::new(0));
     let all_ips = detect_lan_ips();
@@ -500,6 +513,13 @@ pub fn run() {
                 remote_clients: remote_clients.clone(),
                 lan_ip: lan_ip.clone(),
             });
+            if setup_android_on_start {
+                let avd_name = avd_name_for_setup.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    let _ = android_tv::launch_portable_setup(&avd_name);
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

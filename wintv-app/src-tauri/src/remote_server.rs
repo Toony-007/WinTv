@@ -511,7 +511,7 @@ const WEB_REMOTE_HTML: &str = r#"<!doctype html>
 </head>
 <body>
 <header>
-  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v2.1</span></div>
+  <div><strong>WinTV</strong> <span style="color:#64748b;font-size:12px">Web Remote v2.2</span></div>
   <span id="status" class="badge off">Conectando...</span>
 </header>
 <main>

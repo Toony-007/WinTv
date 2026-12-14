@@ -1,0 +1,66 @@
+﻿WINTV v2.2.0 — TÉRMINOS DE USO, TRANSPARENCIA DEL INSTALADOR Y LICENCIA MIT
+================================================================================
+
+SECCIÓN 1: TRANSPARENCIA DEL INSTALADOR Y TÉRMINOS DE USO
+--------------------------------------------------------------------------------
+Gracias por instalar WinTV. Antes de continuar, este resumen explica con total
+claridad qué instala y configura este asistente en su equipo Windows y cómo se
+protege su privacidad:
+
+1. Componentes que instala este paquete:
+   - Aplicación principal WinTV (wintv.exe): centro multimedia para TV, plataformas
+     de streaming, juegos de PC (Steam/Epic/custom), mando PlayStation/Xbox,
+     control desde celular y entorno Android TV.
+   - Microsoft Edge WebView2 Runtime (solo si no está presente): motor gráfico
+     necesario para mostrar la interfaz moderna de WinTV sin afectar su navegador.
+   - Regla de Firewall de Windows opcional ("WinTV Control Remoto LAN", puerto
+     TCP 8765 en redes privadas/domésticas): permite vincular su teléfono por QR
+     en su red Wi-Fi local. Puede desmarcarla o eliminarla en cualquier momento.
+   - Accesos directos en Menú Inicio (WinTV y Desinstalar WinTV), acceso directo
+     opcional en el Escritorio e inicio automático opcional con Windows.
+   - Asistente opcional en 1 clic de Android TV + Google Play Store: descarga en
+     su carpeta de usuario Java 17 portátil (Eclipse Temurin JRE), Android SDK
+     (platform-tools + emulador Google TV Android 36) y scrcpy para audio digital
+     WASAPI sin estática.
+
+2. Privacidad y ejecución 100 % local:
+   - WinTV NO recopila telemetría, analíticas ni datos personales, ni envía
+     información fuera de su red local doméstica.
+   - Todo el tráfico de control remoto ocurre exclusivamente entre su PC y su
+     teléfono dentro de su red Wi-Fi local.
+
+3. Servicios y componentes de terceros:
+   - WinTV actúa como lanzador e integrador local. Las marcas comerciales y
+     servicios de terceros (Steam, YouTube, Netflix, Google Play Store, Android
+     SDK, Eclipse Temurin, scrcpy y Microsoft Edge WebView2) pertenecen a sus
+     respectivos propietarios y están sujetos a sus propios términos y licencias.
+
+4. Desinstalación limpia:
+   - El desinstalador oficial de WinTV elimina ejecutables, accesos directos,
+     reglas de firewall, entradas de registro y permite borrar por completo la
+     configuración, caché WebView2 y runtime portátil de WinTV.
+
+
+SECCIÓN 2: LICENCIA MIT (SOFTWARE DE CÓDIGO ABIERTO)
+--------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2026 Toony-007 (WinTV)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
